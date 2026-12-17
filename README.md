@@ -1,0 +1,101 @@
+# ipu3-windows-camera-compat-for-linux
+
+Out-of-tree Linux kernel modules (compat pack) that make the built-in
+cameras of Intel-IPU3 **Windows-designed tablets** work under
+libcamera/PipeWire. Currently supported device: **Lenovo Miix 700-12ISK
+(80QL)** — both cameras working (rear with autofocus) and kept working
+across kernel updates via DKMS. The AD5823 autofocus driver included here
+is generic and useful for any IPU3 device with an AD5823 voice coil.
+
+## Author
+
+Authored by **Vibe**, an AI coding agent by [Mistral AI](https://chat.mistral.ai).
+Human-in-the-loop: **Anand K. P.** (hardware bring-up, rail measurements, and
+on-device testing).
+
+| Camera | Sensor | Focus | ACPI / libcamera | Status |
+|---|---|---|---|---|
+| Rear (main) | OmniVision OV5693 + AD5823 VCM | autofocus | INT33BE, "Internal back camera", CSI-2 rx 1 | working (qcam, Kamoso, PipeWire) |
+| Front (selfie) | OmniVision OV5670 | fixed | INT3479, "Internal front camera", CSI-2 rx 2 | working (qcam, Kamoso, PipeWire) |
+
+Both cameras are served by Intel IPU3 + the INT3472/TPS68470 PMIC, with all
+sensor power wiring measured on the physical hardware (see
+[docs/board-data-notes.md](docs/board-data-notes.md)).
+
+## Why the cameras didn't work
+
+Two pieces were missing from Linux for this device, and each one silently
+blocked the cameras with no error message anywhere:
+
+1. **Camera power wiring.** On Windows-designed tablets the chip that
+   powers the camera modules needs per-model wiring data that the kernel
+   doesn't ship for this machine. Without it the cameras never get power
+   and stay invisible.
+2. **An autofocus driver.** The rear camera has a small autofocus motor
+   with no driver in the kernel. Linux won't finish assembling the
+   camera pipeline while any part is missing, so *both* cameras stay
+   hidden even though the sensors themselves work fine.
+
+This repo provides both missing pieces: measured power-wiring data for
+the camera power chip, and a minimal driver for the autofocus motor.
+Technical deep-dives: [docs/board-data-notes.md](docs/board-data-notes.md),
+[docs/root-cause-ad5823.md](docs/root-cause-ad5823.md).
+
+## Quick start
+
+Requirements: Fedora (or similar), matching `kernel-devel`, **Secure Boot
+off** (or self-sign the modules), `dkms`.
+
+```bash
+sudo dnf install -y libcamera-tools pipewire-plugin-libcamera v4l-utils
+./scripts/install.sh          # DKMS: build + install both modules
+cam --list                    # should list both cameras
+```
+
+`install.sh` registers a DKMS package
+(`ipu3-windows-camera-compat-for-linux/1.0`): every future kernel update rebuilds
+both modules automatically, offline (the patched sources are stored
+under `/usr/src/ipu3-windows-camera-compat-for-linux-1.0`).
+
+Then just reboot and use any libcamera/PipeWire-aware app (qcam, Kamoso,
+GNOME Cheese via the portal, browsers...). If an app was started before
+the cameras existed, restart it (or `systemctl --user restart pipewire
+wireplumber`) so PipeWire's libcamera monitor re-scans.
+
+## What the rear camera's "quirks" mean
+
+- **Focus hunting / clicking**: the AF voice coil moving; with Fedora's
+  uncalibrated IPA tuning the focus algorithm has no lens model, so it
+  overshoots. Harmless; a proper IPA tuning file would fix it.
+- **Yellowish white balance**: same cause (no tuning data).
+- **`ipu3-imgu` entries in some apps' camera lists**: harmless raw V4L2
+  nodes; ignore them.
+
+## Upstreaming
+
+- `scripts/generate-upstream-patch.sh` produces a git-format patch of the
+  board-data change against pristine upstream sources (fill in your
+  `From:`/`Signed-off-by`, run checkpatch, then send to linux-media).
+- `src/ad5823.c` can be submitted as-is (with commit message and SoB) to
+  linux-media; it follows the dw9714 driver structure and the AD5823
+  datasheet register protocol.
+
+## Repository layout
+
+```
+src/ad5823.c                  AD5823 VCM driver (new file, GPL-2.0)
+src/Makefile                  kbuild file for both modules
+src/dkms.conf                 DKMS package config
+patch/patch-board-data.py     anchor-based Miix 700 board-data patcher
+scripts/install.sh            DKMS installer (recommended)
+scripts/generate-upstream-patch.sh   board-data patch for linux-media
+docs/board-data-notes.md      measured PMIC/rail/GPIO wiring
+docs/root-cause-ad5823.md     the "no cameras" v4l2-async investigation
+```
+
+## License
+
+GPL-2.0-only for everything derived from kernel sources (ad5823.c is an
+original driver following the same license conventions as the media tree;
+the board-data patch modifies GPL-2.0 kernel files; scripts included for
+convenience). See [LICENSE](LICENSE).
