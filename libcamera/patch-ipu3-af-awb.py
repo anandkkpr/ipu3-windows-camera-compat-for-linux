@@ -23,6 +23,17 @@
 # takes the whole camera session down with it. The patch turns the assert
 # into a graceful skip that keeps the previous gains for that frame.
 #
+# v3 additionally fixes a one-shot-focus mislock after a stream
+# reconfiguration (PipeWire applications such as Kamoso renegotiate the
+# stream format right after opening the camera): the VCM can be reset to
+# position 0 (macro) behind the algorithm's back while its scan state
+# survives the reconfiguration, so the next scan desyncs from the lens and
+# locks at the wrong end of the range. The patch makes Af::configure()
+# reset the whole scan state and arm a startup skip counter (tunable
+# 'startupSkipFrames', default 10) that makes Af::process() ignore the
+# first frames after a (re)configuration, so the scan only runs once the
+# exposure has converged.
+#
 # Usage:
 #   python3 patch-ipu3-af-awb.py /path/to/libcamera            # apply
 #   python3 patch-ipu3-af-awb.py /path/to/libcamera --restore  # undo
@@ -60,6 +71,7 @@ int Af::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
 \tcoarseSearchStep_ = tuningData["coarseSearchStep"].get<uint32_t>(kCoarseSearchStep);
 \tfineSearchStep_ = tuningData["fineSearchStep"].get<uint32_t>(kFineSearchStep);
 \tfineRange_ = tuningData["fineRange"].get<double>(kFineRange);
+\tstartupSkipFrames_ = tuningData["startupSkipFrames"].get<uint32_t>(10);
 
 \tif (maxChange_ <= 0.0 || maxChange_ >= 1.0 || fineRange_ <= 0.0 || fineRange_ >= 1.0 ||
 \t    ignoreFrames_ == 0 || coarseSearchStep_ == 0 || fineSearchStep_ == 0) {
@@ -72,7 +84,8 @@ int Af::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
 \tLOG(IPU3Af, Info)
 \t\t<< "AF tuning: focusHold " << focusHold_ << ", maxChange " << maxChange_
 \t\t<< ", ignoreFrames " << ignoreFrames_ << ", coarseSearchStep " << coarseSearchStep_
-\t\t<< ", fineSearchStep " << fineSearchStep_ << ", fineRange " << fineRange_;
+\t\t<< ", fineSearchStep " << fineSearchStep_ << ", fineRange " << fineRange_
+\t\t<< ", startupSkipFrames " << startupSkipFrames_;
 
 \treturn 0;
 }"""
@@ -129,7 +142,10 @@ OPS = [
      "\tuint32_t coarseSearchStep_;\n"
      "\tuint32_t fineSearchStep_;\n"
      "\tdouble fineRange_;\n"
-     "\tbool focusHold_;\n", 1),
+     "\tbool focusHold_;\n"
+     "\tuint32_t startupSkipFrames_;\n"
+     "\t/* Frames still to skip after the last (re)configuration. */\n"
+     "\tuint32_t startupSkipCounter_;\n", 1),
 
     ("af.cpp", "value_node.h include",
      r"(#include <libcamera/base/log\.h>\n)",
@@ -164,7 +180,8 @@ OPS = [
      "coarseCompleted_(false), fineCompleted_(false),\n"
      "\t  maxChange_(kMaxChange), ignoreFrames_(kIgnoreFrame),\n"
      "\t  coarseSearchStep_(kCoarseSearchStep), fineSearchStep_(kFineSearchStep),\n"
-     "\t  fineRange_(kFineRange), focusHold_(false)\n"
+     "\t  fineRange_(kFineRange), focusHold_(false),\n"
+     "\t  startupSkipFrames_(10), startupSkipCounter_(0)\n"
      "{", 1),
 
     ("af.cpp", "Af::init() implementation",
@@ -228,6 +245,35 @@ OPS = [
      r"\tASSERT\(stats->stats_3a_status\.awb_en\);\n",
      "\tif (!stats->stats_3a_status.awb_en) {\n"
      "\t\tLOG(IPU3Awb, Warning) << \"AWB stats not enabled yet, skipping frame\";\n"
+     "\t\treturn;\n"
+     "\t}\n", 1),
+
+    ("af.cpp", "configure() fully resets the AF scan state",
+     r"(/\* Initial focus value \*/\n\tcontext\.activeState\.af\.focus = 0;\n)",
+     "{1}"
+     "\t/*\n"
+     "\t * A stream (re)configuration may have reset the lens to position 0\n"
+     "\t * behind our back (the VCM powers down between configurations),\n"
+     "\t * while the scan state survives. Reset the whole scan state so\n"
+     "\t * the next scan starts from scratch instead of desyncing.\n"
+     "\t */\n"
+     "\tfocus_ = 0;\n"
+     "\tpreviousVariance_ = 0.0;\n"
+     "\tcoarseCompleted_ = false;\n"
+     "\tfineCompleted_ = false;\n"
+     "\t/* Wait for the exposure to settle before starting the scan. */\n"
+     "\tstartupSkipCounter_ = startupSkipFrames_;\n", 1),
+
+    ("af.cpp", "process() skips frames after a (re)configuration",
+     r"(ASSERT\(afRawBufferLen < IPU3_UAPI_AF_Y_TABLE_MAX_SIZE\);\n)",
+     "{1}"
+     "\t/*\n"
+     "\t * After a (re)configuration the exposure is still converging and\n"
+     "\t * the AF statistics are not meaningful yet; skip the first frames\n"
+     "\t * so the scan only runs once the image has settled.\n"
+     "\t */\n"
+     "\tif (startupSkipCounter_ > 0) {\n"
+     "\t\tstartupSkipCounter_--;\n"
      "\t\treturn;\n"
      "\t}\n", 1),
 ]

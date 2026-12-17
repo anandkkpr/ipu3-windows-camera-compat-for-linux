@@ -55,14 +55,14 @@ Af and Awb algorithms simply never implement it.
 sources to implement it:
 
 - **Af** gains tunables (`focusHold`, `maxChange`, `ignoreFrames`,
-  `coarseSearchStep`, `fineSearchStep`, `fineRange`) and a one-shot mode:
-  with `focusHold: true` the camera focuses once when the stream starts,
-  then keeps the lens still.
+  `coarseSearchStep`, `fineSearchStep`, `fineRange`, `startupSkipFrames`)
+  and a one-shot mode: with `focusHold: true` the camera focuses once when
+  the stream starts, then keeps the lens still.
 - **Awb** gains `redGainBias` / `greenGainBias` / `blueGainBias`,
   multipliers applied to the grey-world gains, so a colour cast can be
   corrected by editing the YAML file alone.
 
-The patcher is anchor-based: it verifies all 22 expected code locations
+The patcher is anchor-based: it verifies all 24 expected code locations
 against the v0.7.2 sources and refuses to touch anything if they do not
 match. Originals are kept as `<file>.orig`; `--restore` undoes the patch.
 
@@ -99,6 +99,25 @@ replaces it with a graceful skip: a stats frame without AWB data is
 logged at warning level and skipped, and the previous gains (1.0 at
 stream start) are kept for that frame. The AGC and Af algorithms have no
 such asserts, so nothing else needs hardening.
+
+## The focus mislock after stream renegotiation (v3)
+
+The one-shot focus mode then exposed a second stock bug. PipeWire
+applications (Kamoso) renegotiate the camera stream right after opening
+it, and a reconfiguration can power-cycle the lens motor back to
+position 0 (the macro end) while the algorithm's scan state survives the
+reconfiguration untouched. The resumed scan desyncs from the physical
+lens — the symptom was the camera focusing correctly at first, then
+refocusing to a permanently blurry macro lock after one click.
+
+`Af::configure()` in stock v0.7.2 resets `stable` but none of the scan
+state (`focus_`, `previousVariance_`, `coarseCompleted_`,
+`fineCompleted_`), which is exactly the desync. The patcher (v3) makes
+`configure()` reset the whole scan state, and adds a tunable
+`startupSkipFrames` (default 10; `ov5693.yaml` sets 15): `process()`
+ignores the first frames after a (re)configuration so the rescan only
+runs once the exposure has converged, instead of hill-climbing on
+garbage statistics from dark transitional frames.
 
 ## Build and install (Fedora)
 

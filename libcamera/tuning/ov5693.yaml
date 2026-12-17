@@ -23,6 +23,8 @@ algorithms:
       coarseSearchStep: 30  # lens steps per coarse scan iteration
       fineSearchStep: 1     # lens steps per fine scan iteration
       fineRange: 0.05       # fine scan range as a fraction of the range
+      startupSkipFrames: 15 # frames to skip after a stream (re)start, so
+                            # the scan waits for the exposure to settle
   - Agc:
   - Awb:
       # Grey-world gain multipliers, tune by eye.
