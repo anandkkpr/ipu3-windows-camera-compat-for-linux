@@ -45,8 +45,9 @@
 # dropping the stale messages starves the request drain and turns the
 # crash into a fatal abort in PipelineHandler::stop(). Instead, libcamera
 # now trusts unsigned modules built from the local tree and loads them
-# in-process (T::Threaded instead of T::Isolated in the IPAManager
-# proxy template), exactly like a distribution-signed module. With no
+# in-process: IPAManager::isSignatureValid() accepts modules that have
+# no signature at all, so the proxy template selects the in-process
+# implementation exactly like for a distribution-signed module. With no
 # IPC there is no nested event loop and the whole crash class is
 # unreachable; a module whose signature fails verification is still
 # isolated. Building this patch produces a patched libcamera.so in
@@ -69,8 +70,8 @@ import shutil
 from pathlib import Path
 
 ALGO_DIR = Path("src/ipa/ipu3/algorithms")
-IPC_FILE = "include/libcamera/internal/ipa_manager.h"
-PATCH_ROOTS = [ALGO_DIR, Path("include/libcamera/internal")]
+IPC_FILE = "src/libcamera/ipa_manager.cpp"
+PATCH_ROOTS = [ALGO_DIR, Path("src/libcamera")]
 FILES = [
     "src/ipa/ipu3/algorithms/af.h",
     "src/ipa/ipu3/algorithms/af.cpp",
@@ -303,21 +304,22 @@ OPS = [
      "\t\treturn;\n"
      "\t}\n", 1),
 
-    ("include/libcamera/internal/ipa_manager.h",
+    ("src/libcamera/ipa_manager.cpp",
      "load unsigned modules in-process instead of isolated",
-     r"(auto proxy = \[&\]\(\) -> std::unique_ptr<T> \{\n)\t\t\tif \(isSignatureValid\(m\)\)",
+     r"(bool IPAManager::isSignatureValid\(\[\[maybe_unused\]\] IPAModule \*ipa\) const\n\{\n)",
      "{1}"
-     "\t\t\t/*\n"
-     "\t\t\t * Locally built, unsigned modules have no signature to verify;\n"
-     "\t\t\t * the stock code runs them isolated, where the IPA IPC path\n"
-     "\t\t\t * has a reentrancy defect that crashes the session manager\n"
-     "\t\t\t * with a SIGSEGV in V4L2BufferCache whenever a PipeWire client\n"
-     "\t\t\t * renegotiates the stream (Kamoso, GNOME Snapshot). Trust\n"
-     "\t\t\t * unsigned modules built from this tree and run them\n"
-     "\t\t\t * in-process, exactly like a distribution-signed module.\n"
-     "\t\t\t * Modules whose signature fails to verify are still isolated.\n"
-     "\t\t\t */\n"
-     "\t\t\tif (isSignatureValid(m) || m->signature().empty())", 1),
+     "\t/*\n"
+     "\t * Locally built, unsigned modules have no signature file at all;\n"
+     "\t * the stock code runs them isolated, where the IPA IPC path\n"
+     "\t * has a reentrancy defect that crashes the session manager\n"
+     "\t * with a SIGSEGV in V4L2BufferCache whenever a PipeWire client\n"
+     "\t * renegotiates the stream (Kamoso, GNOME Snapshot). Trust\n"
+     "\t * unsigned modules built from this tree and run them\n"
+     "\t * in-process, exactly like a distribution-signed module;\n"
+     "\t * modules whose signature fails to verify are still isolated.\n"
+     "\t */\n"
+     "\tif (ipa->signature().empty())\n"
+     "\t\treturn true;\n\n", 1),
 ]
 
 

@@ -149,14 +149,21 @@ and hit its fatal `ASSERT(queuedRequests_.empty())`. Dropping,
 deferring or replaying the messages cannot work, because they must
 be processed *before* the teardown frees the buffers they reference.
 
-The shipped fix (v5) removes the entire crash class at its root:
-libcamera's `IPAManager` proxy template (`ipa_manager.h`) loads an
-unsigned module with `T::Isolated`; the patch adds
-`|| m->signature().empty()` to the decision so unsigned modules
-built from the local tree load in-process via `T::Threaded`,
-exactly like a distribution-signed module. With no IPC there is no
-nested event loop, no stale async messages, and no proxy worker; a
-module whose signature fails verification is still isolated. The
+The shipped fix (v5) removes the entire crash class at its root.
+`IPAManager::isSignatureValid()` (`src/libcamera/ipa_manager.cpp`)
+returns false for every unsigned module - and in builds without an
+embedded public key (any hand-built tree), its `#else` branch
+returns false unconditionally, so every module isolates. The patch
+adds an early `if (ipa->signature().empty()) return true;` so
+unsigned modules built from the local tree load in-process via the
+proxy template's `T::Threaded` branch, exactly like a
+distribution-signed module. With no IPC there is no nested event
+loop, no stale async messages, and no proxy worker; modules whose
+signature fails verification are still isolated, and the
+`ipa.force_isolation` configuration still wins. (A first attempt
+placed the same check in the proxy template in `ipa_manager.h`, but
+`IPAModule` is only forward-declared there, which broke the build
+with an incomplete-type error - hence the `.cpp` location.) The
 trade-off is that the IPA module runs inside the session manager's
 process, which upstream isolation exists to prevent - acceptable
 here because the module is our own build. Building the patch now
