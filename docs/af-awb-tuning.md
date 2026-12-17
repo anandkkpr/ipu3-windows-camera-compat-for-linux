@@ -62,7 +62,7 @@ sources to implement it:
   multipliers applied to the grey-world gains, so a colour cast can be
   corrected by editing the YAML file alone.
 
-The patcher is anchor-based: it verifies all 21 expected code locations
+The patcher is anchor-based: it verifies all 22 expected code locations
 against the v0.7.2 sources and refuses to touch anything if they do not
 match. Originals are kept as `<file>.orig`; `--restore` undoes the patch.
 
@@ -70,6 +70,35 @@ match. Originals are kept as `<file>.orig`; `--restore` undoes the patch.
 AWB biases for by-eye calibration. `tuning/ov5670.yaml` (front camera) is
 a copy of `uncalibrated.yaml` and only exists to silence the fallback
 warning; the front camera has no focus motor.
+
+## The first-frame crash, and the v2 hardening
+
+The first real streaming test after the module swap exposed a stock bug
+that the swap itself makes reachable. Opening the camera through
+PipeWire/WirePlumber crashed the IPA process:
+
+```
+FATAL awb.cpp assertion "stats->stats_3a_status.awb_en" failed in calculateWBGains()
+FATAL pipeline_handler.cpp assertion "data->queuedRequests_.empty()" failed in stop()
+```
+
+The second line is only the cascade: when the IPA dies mid-stream,
+stopping the camera trips an assert in libcamera core and takes
+WirePlumber down with it.
+
+The root cause is the module swap: a module without the distribution's
+signature runs *isolated*, in a separate process reached over IPC. That
+adds latency between the IPA filling its first parameter buffer and the
+ImgU hardware applying it, so the very first statistics frame can come
+back before any AWB parameters were applied, with the "AWB enabled" flag
+still clear. The stock code treats that as an impossible situation and
+calls `ASSERT()`, which aborts the whole process.
+
+Upstream still has this assert unchanged in master, so the patcher (v2)
+replaces it with a graceful skip: a stats frame without AWB data is
+logged at warning level and skipped, and the previous gains (1.0 at
+stream start) are kept for that frame. The AGC and Af algorithms have no
+such asserts, so nothing else needs hardening.
 
 ## Build and install (Fedora)
 
@@ -85,9 +114,9 @@ Then swap in the new IPA module and install the tuning files:
 
 ```
 find /usr/lib64 -name 'ipa_ipu3.so'                     # locate it once
-sudo cp /usr/lib64/libcamera/ipa_ipu3.so{,.orig}       # adjust path
+sudo cp /usr/lib64/libcamera/ipa/ipa_ipu3.so{,.orig}   # adjust path
 sudo cp libcamera/build/src/ipa/ipu3/ipa_ipu3.so \
-     /usr/lib64/libcamera/ipa_ipu3.so
+     /usr/lib64/libcamera/ipa/ipa_ipu3.so
 sudo cp libcamera/tuning/ov5693.yaml libcamera/tuning/ov5670.yaml \
      /usr/share/libcamera/ipa/ipu3/
 ```
@@ -98,8 +127,9 @@ and `AWB tuning: redGainBias 1 greenGainBias 1 blueGainBias 1`.
 
 Notes on the swap: the IPU3 IPA module is open source (LGPL), so
 libcamera does not reject a rebuilt copy of it. An unsigned module simply
-runs in a separate process with the same interface. Revert any time by
-copying the `.orig` file back.
+runs in a separate process with the same interface (and see the section
+above for why the patch also hardens the first-frame race that this
+causes). Revert any time by copying the `.orig` file back.
 
 ## Calibrating white balance
 

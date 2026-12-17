@@ -14,6 +14,15 @@
 # multiply the grey-world white balance gains, so a colour cast can be
 # corrected by editing the YAML file alone, without rebuilding.
 #
+# In addition, v2 hardens a first-frame race in Awb::calculateWBGains():
+# when the IPA module runs isolated (which it does for any module without
+# the distribution's signature, including one built and swapped in by
+# hand), the first statistics frame can arrive before the first AWB
+# parameters have been applied to the ImgU. The stock
+# ASSERT(stats->stats_3a_status.awb_en) then aborts the IPA process and
+# takes the whole camera session down with it. The patch turns the assert
+# into a graceful skip that keeps the previous gains for that frame.
+#
 # Usage:
 #   python3 patch-ipu3-af-awb.py /path/to/libcamera            # apply
 #   python3 patch-ipu3-af-awb.py /path/to/libcamera --restore  # undo
@@ -214,6 +223,13 @@ OPS = [
     ("awb.cpp", "apply red gain bias",
      r"context\.activeState\.awb\.gains\.red = asyncResults_\.redGain;",
      "context.activeState.awb.gains.red = asyncResults_.redGain * redBias_;", 1),
+
+    ("awb.cpp", "harden first-frame awb_en assert",
+     r"\tASSERT\(stats->stats_3a_status\.awb_en\);\n",
+     "\tif (!stats->stats_3a_status.awb_en) {\n"
+     "\t\tLOG(IPU3Awb, Warning) << \"AWB stats not enabled yet, skipping frame\";\n"
+     "\t\treturn;\n"
+     "\t}\n", 1),
 ]
 
 
