@@ -139,15 +139,32 @@ dies in `V4L2BufferCache::Entry` (use-after-free). Upstream's own
 hazard; a signed distribution module runs in-process and never takes
 the IPC path, which is why this only bites unsigned (isolated) modules.
 
-The patcher (v4) adds one op on `ipc_pipe_unixsocket.cpp`:
-`readyRead()` drops asynchronous messages that arrive while a
-synchronous call is in flight (`callData_` non-empty). They belong to
-a session being stopped or reconfigured and are stale by the time the
-call returns, so dropping them is safe; during active streaming there
-are no synchronous calls by design. This is the only patch that
-touches libcamera itself, so building it now yields a patched
-`libcamera.so` as well as the patched IPA module; the README documents
-testing via `LD_LIBRARY_PATH` before swapping either file.
+The first fix attempt (v4, never shipped) dropped asynchronous IPA
+messages that arrived while a synchronous IPC call was in flight
+(detected via the in-flight call map in `ipc_pipe_unixsocket.cpp`).
+That removed the SIGSEGV but broke the session drain: the dropped
+messages were load-bearing for completing in-flight requests, so
+`PipelineHandler::stop()` ended with pending requests still queued
+and hit its fatal `ASSERT(queuedRequests_.empty())`. Dropping,
+deferring or replaying the messages cannot work, because they must
+be processed *before* the teardown frees the buffers they reference.
+
+The shipped fix (v5) removes the entire crash class at its root:
+libcamera's `IPAManager` proxy template (`ipa_manager.h`) loads an
+unsigned module with `T::Isolated`; the patch adds
+`|| m->signature().empty()` to the decision so unsigned modules
+built from the local tree load in-process via `T::Threaded`,
+exactly like a distribution-signed module. With no IPC there is no
+nested event loop, no stale async messages, and no proxy worker; a
+module whose signature fails verification is still isolated. The
+trade-off is that the IPA module runs inside the session manager's
+process, which upstream isolation exists to prevent - acceptable
+here because the module is our own build. Building the patch now
+yields a patched `libcamera.so` as well as the patched IPA module;
+the README documents testing via `LD_LIBRARY_PATH` (including the
+`libcamera/base` directory, so the test does not mix the hand-built
+`libcamera.so` with the distro's `libcamera-base.so`) before
+swapping either file.
 
 ## Build and install (Fedora)
 
