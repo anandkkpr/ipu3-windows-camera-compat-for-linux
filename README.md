@@ -7,6 +7,10 @@ libcamera/PipeWire. Currently supported device: **Lenovo Miix 700-12ISK
 across kernel updates via DKMS. The AD5823 autofocus driver included here
 is generic and useful for any IPU3 device with an AD5823 voice coil.
 
+A companion libcamera patch and per-camera tuning files (also in this
+repo) stop the rear camera's focus clicking and fix its yellowish white
+balance; see [docs/af-awb-tuning.md](docs/af-awb-tuning.md).
+
 ## Author
 
 Authored by **Vibe**, an AI coding agent by [Mistral AI](https://chat.mistral.ai).
@@ -64,10 +68,13 @@ wireplumber`) so PipeWire's libcamera monitor re-scans.
 
 ## What the rear camera's "quirks" mean
 
-- **Focus hunting / clicking**: the AF voice coil moving; with Fedora's
-  uncalibrated IPA tuning the focus algorithm has no lens model, so it
-  overshoots. Harmless; a proper IPA tuning file would fix it.
-- **Yellowish white balance**: same cause (no tuning data).
+- **Focus hunting / clicking** and **yellowish white balance**: not
+  hardware faults — the stock IPU3 IPA in libcamera has no per-camera
+  tuning, so the focus algorithm re-scans constantly and white balance
+  runs untuned. Both are fixable: the patch and tuning files in
+  [`libcamera/`](libcamera/) stop the clicking and let you correct the
+  colour cast by editing a YAML file. See
+  [docs/af-awb-tuning.md](docs/af-awb-tuning.md).
 - **`ipu3-imgu` entries in some apps' camera lists**: harmless raw V4L2
   nodes; ignore them.
 
@@ -79,6 +86,9 @@ wireplumber`) so PipeWire's libcamera monitor re-scans.
 - `src/ad5823.c` can be submitted as-is (with commit message and SoB) to
   linux-media; it follows the dw9714 driver structure and the AD5823
   datasheet register protocol.
+- The libcamera Af/Awb tunables patch (`libcamera/patch-ipu3-af-awb.py`)
+  is written for libcamera v0.7.2 and could be offered upstream once
+  verified on hardware.
 
 ## Repository layout
 
@@ -86,11 +96,21 @@ wireplumber`) so PipeWire's libcamera monitor re-scans.
 src/ad5823.c                  AD5823 VCM driver (new file, GPL-2.0)
 src/Makefile                  kbuild file for both modules
 src/dkms.conf                 DKMS package config
+
 patch/patch-board-data.py     anchor-based Miix 700 board-data patcher
 scripts/install.sh            DKMS installer (recommended)
 scripts/generate-upstream-patch.sh   board-data patch for linux-media
+
+libcamera/patch-ipu3-af-awb.py        libcamera v0.7.2 IPA patcher
+                                      (Af focus hold, Awb gain biases)
+libcamera/tuning/ov5693.yaml          rear camera tuning (focus hold +
+                                      WB bias knobs)
+libcamera/tuning/ov5670.yaml          front camera tuning (silences the
+                                      fallback warning)
+
 docs/board-data-notes.md      measured PMIC/rail/GPIO wiring
 docs/root-cause-ad5823.md     the "no cameras" v4l2-async investigation
+docs/af-awb-tuning.md         the focus-clicking / yellow-cast fix
 ```
 
 ## License
@@ -98,4 +118,6 @@ docs/root-cause-ad5823.md     the "no cameras" v4l2-async investigation
 GPL-2.0-only for everything derived from kernel sources (ad5823.c is an
 original driver following the same license conventions as the media tree;
 the board-data patch modifies GPL-2.0 kernel files; scripts included for
-convenience). See [LICENSE](LICENSE).
+convenience). The `libcamera/` patcher and tuning files modify
+LGPL-2.1-or-later libcamera sources; the patched libcamera files keep
+their license. See [LICENSE](LICENSE).

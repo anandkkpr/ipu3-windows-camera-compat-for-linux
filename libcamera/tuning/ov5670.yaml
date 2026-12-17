@@ -1,0 +1,14 @@
+# IPU3 tuning file for the front OV5670 camera module
+# (Lenovo Miix 700 and similar IPU3 devices with a fixed-focus OV5670).
+#
+# This is identical to uncalibrated.yaml. It exists only so that libcamera
+# stops logging "Configuration file 'ov5670.yaml' not found" for the front
+# camera. The front camera has no focus motor, so the Af algorithm has
+# nothing useful to do there.
+version: 1
+algorithms:
+  - Af:
+  - Agc:
+  - Awb:
+  - BlackLevelCorrection:
+  - ToneMapping:

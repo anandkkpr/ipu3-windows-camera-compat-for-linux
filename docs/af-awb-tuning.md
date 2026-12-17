@@ -1,0 +1,131 @@
+# Stopping the rear camera's focus clicking, and its yellow cast
+
+The cameras work after installing this repo's kernel modules, but two
+quirks remain: the rear camera's lens motor clicks and hunts for focus all
+the time, and colours look yellowish. Both live in *userspace*, in
+libcamera's IPU3 image-processing algorithms, and both are fixable with
+the files under `libcamera/` in this repo.
+
+## Symptom
+
+- Rear camera: a periodic soft *click-click* from the lens while
+  previewing, with the picture sharpening and blurring again in a loop.
+- Whites and light greys look yellow-ish, in every app.
+- `cam --list` with `LIBCAMERA_LOG_LEVELS='*:INFO'` shows:
+
+  ```
+  Configuration file 'ov5693.yaml' not found
+  Configuration file 'ov5670.yaml' not found
+  ```
+
+  meaning both cameras run the fallback tuning
+  (`/usr/share/libcamera/ipa/ipu3/uncalibrated.yaml`).
+
+## Why it happens
+
+The IPU3 IPA module (the piece of libcamera that runs the imaging
+algorithms) has almost no per-camera knowledge in this state:
+
+- **Autofocus** (`src/ipa/ipu3/algorithms/af.cpp` in libcamera v0.7.2) is
+  a hill-climb search with *every* parameter hardcoded: scan the lens
+  0..1023 in steps of 30, refine ±5% in steps of 1, then lock. On every
+  frame it re-measures the image contrast (variance), and if that changes
+  by more than 50% from the locked value it throws the result away and
+  runs the whole scan again. Normal scene motion crosses that threshold
+  constantly, so the lens is driven back and forth: the clicking. There
+  is no tuning-file option for any of this; it is not Miix-specific, any
+  IPU3 camera with a focus motor behaves this way without real tuning
+  data.
+- **White balance** (`awb.cpp`) is a hardcoded grey-world estimator: the
+  green gain is fixed at 1.0, there is no per-sensor colour data for the
+  OV5693, and the colour-correction matrix is the identity. The result
+  is a warm/yellow cast.
+
+So the fix is not another kernel driver: it is to make these two
+algorithms read their parameters from the camera tuning file, and then
+ship a tuning file.
+
+## How the fix works
+
+libcamera's IPA framework has a hook for exactly this: every algorithm's
+tuning file section is passed to its `init()` function. The stock IPU3
+Af and Awb algorithms simply never implement it.
+
+`libcamera/patch-ipu3-af-awb.py` patches the libcamera **v0.7.2**
+sources to implement it:
+
+- **Af** gains tunables (`focusHold`, `maxChange`, `ignoreFrames`,
+  `coarseSearchStep`, `fineSearchStep`, `fineRange`) and a one-shot mode:
+  with `focusHold: true` the camera focuses once when the stream starts,
+  then keeps the lens still.
+- **Awb** gains `redGainBias` / `greenGainBias` / `blueGainBias`,
+  multipliers applied to the grey-world gains, so a colour cast can be
+  corrected by editing the YAML file alone.
+
+The patcher is anchor-based: it verifies all 21 expected code locations
+against the v0.7.2 sources and refuses to touch anything if they do not
+match. Originals are kept as `<file>.orig`; `--restore` undoes the patch.
+
+`tuning/ov5693.yaml` (rear camera) enables `focusHold` and ships neutral
+AWB biases for by-eye calibration. `tuning/ov5670.yaml` (front camera) is
+a copy of `uncalibrated.yaml` and only exists to silence the fallback
+warning; the front camera has no focus motor.
+
+## Build and install (Fedora)
+
+```
+sudo dnf builddep -y libcamera
+git clone --depth 1 --branch v0.7.2 https://github.com/libcamera-org/libcamera
+python3 libcamera/patch-ipu3-af-awb.py libcamera
+meson setup libcamera/build
+ninja -C libcamera/build src/ipa/ipu3/ipa_ipu3.so
+```
+
+Then swap in the new IPA module and install the tuning files:
+
+```
+find /usr/lib64 -name 'ipa_ipu3.so'                     # locate it once
+sudo cp /usr/lib64/libcamera/ipa_ipu3.so{,.orig}       # adjust path
+sudo cp libcamera/build/src/ipa/ipu3/ipa_ipu3.so \
+     /usr/lib64/libcamera/ipa_ipu3.so
+sudo cp libcamera/tuning/ov5693.yaml libcamera/tuning/ov5670.yaml \
+     /usr/share/libcamera/ipa/ipu3/
+```
+
+Verify with `LIBCAMERA_LOG_LEVELS='*:INFO' cam --list`: the "not found"
+warnings should be gone, replaced by lines like `AF tuning: focusHold 1`
+and `AWB tuning: redGainBias 1 greenGainBias 1 blueGainBias 1`.
+
+Notes on the swap: the IPU3 IPA module is open source (LGPL), so
+libcamera does not reject a rebuilt copy of it. An unsigned module simply
+runs in a separate process with the same interface. Revert any time by
+copying the `.orig` file back.
+
+## Calibrating white balance
+
+Open the rear camera in `qcam` and look at something white:
+
+1. If it looks yellow, raise `blueGainBias` in
+   `ov5693.yaml` a little (try 1.1, then 1.2, steps of ~0.1), and/or
+   lower `redGainBias` below 1.0.
+2. If it looks blue, do the opposite.
+3. Restart the camera app after each change; no rebuild is needed.
+
+Aim for neutral whites under indoor lighting; under mixed lighting some
+cast is normal for any camera.
+
+## Trade-offs and maintenance
+
+- With `focusHold: true` the camera focuses once per stream start. If you
+  point it at a very different distance later, it will not refocus until
+  the stream restarts (close/reopen the app). Setting `focusHold: false`
+  in the YAML restores the stock continuous behaviour, again without a
+  rebuild.
+- A `libcamera` package update overwrites both the IPA module and the
+  tuning files. After an update, redo the module swap and copy the tuning
+  files again (commands above). If libcamera moves past 0.7.2, re-run
+  the patcher against that version's sources; it will fail loudly rather
+  than patch something it does not recognize.
+- The AF/AWB parts of the IPU3 IPA are identical in libcamera master at
+  the time of writing, so the same approach ports forward; upstreaming
+  the tunables would make all of this unnecessary.

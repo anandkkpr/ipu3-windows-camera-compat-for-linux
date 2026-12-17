@@ -1,0 +1,33 @@
+# IPU3 tuning file for the rear OV5693 camera module
+# (Lenovo Miix 700 and similar IPU3 devices with an OV5693 + AF lens).
+#
+# The stock IPU3 Af algorithm has no tunables: after focusing, it re-runs a
+# full focus scan whenever the scene variance changes by more than 50%,
+# which makes the lens motor click and hunt all the time. With focusHold:
+# true the camera focuses once when the stream starts and then keeps the
+# lens still.
+#
+# The Awb gain biases multiply the grey-world white balance gains. If
+# whites look yellow, raise blueGainBias a little (and/or lower
+# redGainBias); if they look blue, do the opposite. Changes take effect on
+# the next application start, no rebuild needed.
+version: 1
+algorithms:
+  - Af:
+      # One-shot AF: scan once at stream start, then hold the lens still.
+      focusHold: true
+      # The rest keep the stock scan behaviour; they are listed so they
+      # can be tuned later without a rebuild.
+      maxChange: 0.5        # variance ratio that triggers a rescan (0..1)
+      ignoreFrames: 10      # frames to skip after a lens move
+      coarseSearchStep: 30  # lens steps per coarse scan iteration
+      fineSearchStep: 1     # lens steps per fine scan iteration
+      fineRange: 0.05       # fine scan range as a fraction of the range
+  - Agc:
+  - Awb:
+      # Grey-world gain multipliers, tune by eye.
+      redGainBias: 1.0
+      greenGainBias: 1.0
+      blueGainBias: 1.0
+  - BlackLevelCorrection:
+  - ToneMapping:
