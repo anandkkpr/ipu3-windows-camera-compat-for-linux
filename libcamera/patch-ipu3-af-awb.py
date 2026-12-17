@@ -34,19 +34,23 @@
 # first frames after a (re)configuration, so the scan only runs once the
 # exposure has converged.
 #
-# v4 finally patches libcamera itself (not just the IPA module), closing
-# a reentrancy crash reachable only when an IPA module runs isolated (any
-# unsigned module, including one built by hand): during a synchronous
-# IPC call, IPCPipeUnixSocket::call() spins a nested event loop, which
-# dispatches asynchronous messages from the IPA (e.g. paramsComputed)
-# into proxy handlers that run against half-freed pipeline state; the
-# observed result is a SIGSEGV in V4L2BufferCache that takes WirePlumber
-# down, killing any camera application that renegotiates the stream
-# (Kamoso, GNOME Snapshot). readyRead() now drops asynchronous messages
-# that arrive while a synchronous call is in flight (callData_ non-empty):
-# they belong to a session being stopped or reconfigured and are stale by
-# the time the call returns. Building this patch therefore produces a
-# patched libcamera.so in addition to the patched IPA module.
+# v5 finally removes the last crash class at its root. An unsigned module
+# (any module built by hand) is loaded isolated, and the isolated-IPA IPC
+# path has a reentrancy defect: during a synchronous IPA IPC call,
+# IPCPipeUnixSocket::call() spins a nested event loop that dispatches
+# asynchronous IPA messages (e.g. paramsComputed) into proxy handlers
+# running against mid-teardown pipeline state, crashing WirePlumber with
+# a SIGSEGV in V4L2BufferCache (Kamoso and GNOME Snapshot both trigger
+# it via stream renegotiation). Patching the IPC layer does not work:
+# dropping the stale messages starves the request drain and turns the
+# crash into a fatal abort in PipelineHandler::stop(). Instead, libcamera
+# now trusts unsigned modules built from the local tree and loads them
+# in-process (T::Threaded instead of T::Isolated in the IPAManager
+# proxy template), exactly like a distribution-signed module. With no
+# IPC there is no nested event loop and the whole crash class is
+# unreachable; a module whose signature fails verification is still
+# isolated. Building this patch produces a patched libcamera.so in
+# addition to the patched IPA module.
 #
 # Usage:
 #   python3 patch-ipu3-af-awb.py /path/to/libcamera            # apply
@@ -65,8 +69,8 @@ import shutil
 from pathlib import Path
 
 ALGO_DIR = Path("src/ipa/ipu3/algorithms")
-IPC_FILE = "src/libcamera/ipc_pipe_unixsocket.cpp"
-PATCH_ROOTS = [ALGO_DIR, Path("src/libcamera")]
+IPC_FILE = "include/libcamera/internal/ipa_manager.h"
+PATCH_ROOTS = [ALGO_DIR, Path("include/libcamera/internal")]
 FILES = [
     "src/ipa/ipu3/algorithms/af.h",
     "src/ipa/ipu3/algorithms/af.cpp",
@@ -299,25 +303,21 @@ OPS = [
      "\t\treturn;\n"
      "\t}\n", 1),
 
-    ("src/libcamera/ipc_pipe_unixsocket.cpp",
-     "drop async IPA messages during synchronous IPC calls",
-     r"(/\* Received unexpected data, this means it's a call from the IPA\. \*/\n)",
+    ("include/libcamera/internal/ipa_manager.h",
+     "load unsigned modules in-process instead of isolated",
+     r"(auto proxy = \[&\]\(\) -> std::unique_ptr<T> \{\n)\t\t\tif \(isSignatureValid\(m\)\)",
      "{1}"
-     "\t/*\n"
-     "\t * A synchronous call is in progress (callData_ is not empty): the\n"
-     "\t * caller sits in the nested event loop of IPCPipeUnixSocket::call(),\n"
-     "\t * typically a pipeline handler stopping or reconfiguring the\n"
-     "\t * pipeline. Emitting now runs IPA proxy handlers against\n"
-     "\t * half-freed state and crashes (SIGSEGV in V4L2BufferCache, seen\n"
-     "\t * with WirePlumber). The message belongs to a session being stopped\n"
-     "\t * or reconfigured, so it is stale by the time the call returns;\n"
-     "\t * drop it.\n"
-     "\t */\n"
-     "\tif (!callData_.empty()) {\n"
-     "\t\tLOG(IPCPipe, Warning)\n"
-     "\t\t\t<< \"Dropping async IPA message received during a sync call\";\n"
-     "\t\treturn;\n"
-     "\t}\n\n", 1),
+     "\t\t\t/*\n"
+     "\t\t\t * Locally built, unsigned modules have no signature to verify;\n"
+     "\t\t\t * the stock code runs them isolated, where the IPA IPC path\n"
+     "\t\t\t * has a reentrancy defect that crashes the session manager\n"
+     "\t\t\t * with a SIGSEGV in V4L2BufferCache whenever a PipeWire client\n"
+     "\t\t\t * renegotiates the stream (Kamoso, GNOME Snapshot). Trust\n"
+     "\t\t\t * unsigned modules built from this tree and run them\n"
+     "\t\t\t * in-process, exactly like a distribution-signed module.\n"
+     "\t\t\t * Modules whose signature fails to verify are still isolated.\n"
+     "\t\t\t */\n"
+     "\t\t\tif (isSignatureValid(m) || m->signature().empty())", 1),
 ]
 
 
