@@ -62,7 +62,7 @@ sources to implement it:
   multipliers applied to the grey-world gains, so a colour cast can be
   corrected by editing the YAML file alone.
 
-The patcher is anchor-based: it verifies all 24 expected code locations
+The patcher is anchor-based: it verifies all 25 expected code locations
 against the v0.7.2 sources and refuses to touch anything if they do not
 match. Originals are kept as `<file>.orig`; `--restore` undoes the patch.
 
@@ -118,6 +118,36 @@ state (`focus_`, `previousVariance_`, `coarseCompleted_`,
 ignores the first frames after a (re)configuration so the rescan only
 runs once the exposure has converged, instead of hill-climbing on
 garbage statistics from dark transitional frames.
+
+After living with both settings, the rear camera now runs in rescan
+mode: `focusHold: false` with `maxChange: 0.85`, so a mislocked scan
+self-corrects on the next large scene change instead of staying stuck;
+rescans stay rare compared to stock's constant hunting at 0.5.
+
+## The isolated-IPA reentrancy crash (v4)
+
+Both Kamoso and GNOME Snapshot still crashed WirePlumber on the rear
+camera, taking the camera session down with it. The coredump stack
+pointed into stock libcamera itself: during a synchronous IPA IPC call
+(`PipelineHandler::stop` -> `freeBuffers` -> `unmapBuffers` ->
+`IPCPipeUnixSocket::call`), the sender spins a nested event loop while
+waiting for the reply; that loop dispatches unrelated events,
+including a stale asynchronous `paramsComputed` message from the IPA.
+The proxy handler runs against pipeline state that is mid-teardown and
+dies in `V4L2BufferCache::Entry` (use-after-free). Upstream's own
+`IPCPipe` documentation still carries a TODO admitting this reentrancy
+hazard; a signed distribution module runs in-process and never takes
+the IPC path, which is why this only bites unsigned (isolated) modules.
+
+The patcher (v4) adds one op on `ipc_pipe_unixsocket.cpp`:
+`readyRead()` drops asynchronous messages that arrive while a
+synchronous call is in flight (`callData_` non-empty). They belong to
+a session being stopped or reconfigured and are stale by the time the
+call returns, so dropping them is safe; during active streaming there
+are no synchronous calls by design. This is the only patch that
+touches libcamera itself, so building it now yields a patched
+`libcamera.so` as well as the patched IPA module; the README documents
+testing via `LD_LIBRARY_PATH` before swapping either file.
 
 ## Build and install (Fedora)
 

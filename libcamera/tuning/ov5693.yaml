@@ -4,8 +4,9 @@
 # The stock IPU3 Af algorithm has no tunables: after focusing, it re-runs a
 # full focus scan whenever the scene variance changes by more than 50%,
 # which makes the lens motor click and hunt all the time. With focusHold:
-# true the camera focuses once when the stream starts and then keeps the
-# lens still.
+# false and maxChange: 0.85 the camera focuses once at stream start and
+# rescans only on a large scene change; with focusHold: true it keeps the
+# lens completely still after the initial scan.
 #
 # The Awb gain biases multiply the grey-world white balance gains. If
 # whites look yellow, raise blueGainBias a little (and/or lower
@@ -14,11 +15,14 @@
 version: 1
 algorithms:
   - Af:
-      # One-shot AF: scan once at stream start, then hold the lens still.
-      focusHold: true
+      # Rescan AF: focus once at stream start, then rescan only when the
+      # scene variance changes by more than maxChange. This keeps the
+      # lens quiet while still recovering from a mislocked focus. Set
+      # focusHold: true for strictly one-shot focus instead.
+      focusHold: false
       # The rest keep the stock scan behaviour; they are listed so they
       # can be tuned later without a rebuild.
-      maxChange: 0.5        # variance ratio that triggers a rescan (0..1)
+      maxChange: 0.85        # variance ratio that triggers a rescan (0..1)
       ignoreFrames: 10      # frames to skip after a lens move
       coarseSearchStep: 30  # lens steps per coarse scan iteration
       fineSearchStep: 1     # lens steps per fine scan iteration

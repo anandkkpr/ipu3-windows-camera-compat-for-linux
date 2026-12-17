@@ -34,6 +34,20 @@
 # first frames after a (re)configuration, so the scan only runs once the
 # exposure has converged.
 #
+# v4 finally patches libcamera itself (not just the IPA module), closing
+# a reentrancy crash reachable only when an IPA module runs isolated (any
+# unsigned module, including one built by hand): during a synchronous
+# IPC call, IPCPipeUnixSocket::call() spins a nested event loop, which
+# dispatches asynchronous messages from the IPA (e.g. paramsComputed)
+# into proxy handlers that run against half-freed pipeline state; the
+# observed result is a SIGSEGV in V4L2BufferCache that takes WirePlumber
+# down, killing any camera application that renegotiates the stream
+# (Kamoso, GNOME Snapshot). readyRead() now drops asynchronous messages
+# that arrive while a synchronous call is in flight (callData_ non-empty):
+# they belong to a session being stopped or reconfigured and are stale by
+# the time the call returns. Building this patch therefore produces a
+# patched libcamera.so in addition to the patched IPA module.
+#
 # Usage:
 #   python3 patch-ipu3-af-awb.py /path/to/libcamera            # apply
 #   python3 patch-ipu3-af-awb.py /path/to/libcamera --restore  # undo
@@ -51,7 +65,15 @@ import shutil
 from pathlib import Path
 
 ALGO_DIR = Path("src/ipa/ipu3/algorithms")
-FILES = ["af.h", "af.cpp", "awb.h", "awb.cpp"]
+IPC_FILE = "src/libcamera/ipc_pipe_unixsocket.cpp"
+PATCH_ROOTS = [ALGO_DIR, Path("src/libcamera")]
+FILES = [
+    "src/ipa/ipu3/algorithms/af.h",
+    "src/ipa/ipu3/algorithms/af.cpp",
+    "src/ipa/ipu3/algorithms/awb.h",
+    "src/ipa/ipu3/algorithms/awb.cpp",
+    IPC_FILE,
+]
 
 AF_INIT = """/**
  * \\brief Initialize the Af algorithm with tuning data
@@ -129,11 +151,11 @@ int Awb::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
 # mention the same constants, otherwise they would rewrite the inserted
 # code too.
 OPS = [
-    ("af.h", "Af::init declaration",
+    ("src/ipa/ipu3/algorithms/af.h", "Af::init declaration",
      r"(\tint configure\(IPAContext &context, const IPAConfigInfo &configInfo\) override;\n)",
      "\tint init(IPAContext &context, const ValueNode &tuningData) override;\n{1}", 1),
 
-    ("af.h", "Af tuning parameter members",
+    ("src/ipa/ipu3/algorithms/af.h", "Af tuning parameter members",
      r"(\tbool fineCompleted_;\n)",
      "{1}\n"
      "\t/* Tunable parameters, loaded from the 'Af' section of the tuning file. */\n"
@@ -147,35 +169,35 @@ OPS = [
      "\t/* Frames still to skip after the last (re)configuration. */\n"
      "\tuint32_t startupSkipCounter_;\n", 1),
 
-    ("af.cpp", "value_node.h include",
+    ("src/ipa/ipu3/algorithms/af.cpp", "value_node.h include",
      r"(#include <libcamera/base/log\.h>\n)",
      "{1}#include <libcamera/internal/value_node.h>\n", 1),
 
-    ("af.cpp", "errno.h include",
+    ("src/ipa/ipu3/algorithms/af.cpp", "errno.h include",
      r"(#include <cmath>\n)",
      "{1}#include <errno.h>\n", 1),
 
-    ("af.cpp", "coarse scan step becomes tunable",
+    ("src/ipa/ipu3/algorithms/af.cpp", "coarse scan step becomes tunable",
      r"afScan\(context, kCoarseSearchStep\)",
      "afScan(context, coarseSearchStep_)", 1),
 
-    ("af.cpp", "fine scan step becomes tunable",
+    ("src/ipa/ipu3/algorithms/af.cpp", "fine scan step becomes tunable",
      r"afScan\(context, kFineSearchStep\)",
      "afScan(context, fineSearchStep_)", 1),
 
-    ("af.cpp", "ignored-frames counter becomes tunable (2 sites)",
+    ("src/ipa/ipu3/algorithms/af.cpp", "ignored-frames counter becomes tunable (2 sites)",
      r"ignoreCounter_ = kIgnoreFrame;",
      "ignoreCounter_ = ignoreFrames_;", 2),
 
-    ("af.cpp", "out-of-focus threshold becomes tunable",
+    ("src/ipa/ipu3/algorithms/af.cpp", "out-of-focus threshold becomes tunable",
      r"var_ratio > kMaxChange",
      "var_ratio > maxChange_", 1),
 
-    ("af.cpp", "fine scan range becomes tunable (2 sites)",
+    ("src/ipa/ipu3/algorithms/af.cpp", "fine scan range becomes tunable (2 sites)",
      r"kFineRange\)",
      "fineRange_)", 2),
 
-    ("af.cpp", "constructor initializes tuning parameters with defaults",
+    ("src/ipa/ipu3/algorithms/af.cpp", "constructor initializes tuning parameters with defaults",
      r"coarseCompleted_\(false\), fineCompleted_\(false\)\n\{",
      "coarseCompleted_(false), fineCompleted_(false),\n"
      "\t  maxChange_(kMaxChange), ignoreFrames_(kIgnoreFrame),\n"
@@ -184,11 +206,11 @@ OPS = [
      "\t  startupSkipFrames_(10), startupSkipCounter_(0)\n"
      "{", 1),
 
-    ("af.cpp", "Af::init() implementation",
+    ("src/ipa/ipu3/algorithms/af.cpp", "Af::init() implementation",
      r"\}\n\n(/\*\*\n \* \\brief Configure the Af given a configInfo)",
      "}\n\n" + AF_INIT + "\n\n{1}", 1),
 
-    ("af.cpp", "focus hold check in process()",
+    ("src/ipa/ipu3/algorithms/af.cpp", "focus hold check in process()",
      r"\} else \{\n(\t+)if \(afIsOutOfFocus\(context\)\)",
      "} else {\n"
      "{1}if (focusHold_) {\n"
@@ -198,11 +220,11 @@ OPS = [
      "\n"
      "{1}if (afIsOutOfFocus(context))", 1),
 
-    ("awb.h", "Awb::init declaration",
+    ("src/ipa/ipu3/algorithms/awb.h", "Awb::init declaration",
      r"(\tint configure\(IPAContext &context, const IPAConfigInfo &configInfo\) override;\n)",
      "\tint init(IPAContext &context, const ValueNode &tuningData) override;\n{1}", 1),
 
-    ("awb.h", "Awb gain bias members",
+    ("src/ipa/ipu3/algorithms/awb.h", "Awb gain bias members",
      r"(\tuint32_t cellsPerZoneThreshold_;\n)",
      "{1}\n"
      "\t/* Colour gain biases, loaded from the 'Awb' section of the tuning file. */\n"
@@ -210,45 +232,45 @@ OPS = [
      "\tdouble greenBias_;\n"
      "\tdouble blueBias_;\n", 1),
 
-    ("awb.cpp", "value_node.h include",
+    ("src/ipa/ipu3/algorithms/awb.cpp", "value_node.h include",
      r"(#include <libcamera/control_ids\.h>\n)",
      "{1}#include <libcamera/internal/value_node.h>\n", 1),
 
-    ("awb.cpp", "errno.h include",
+    ("src/ipa/ipu3/algorithms/awb.cpp", "errno.h include",
      r"(#include <cmath>\n)",
      "{1}#include <errno.h>\n", 1),
 
-    ("awb.cpp", "constructor initializes gain biases",
+    ("src/ipa/ipu3/algorithms/awb.cpp", "constructor initializes gain biases",
      r"(asyncResults_\.temperatureK = 4500;\n)",
      "{1}\n"
      "\tredBias_ = 1.0;\n"
      "\tgreenBias_ = 1.0;\n"
      "\tblueBias_ = 1.0;\n", 1),
 
-    ("awb.cpp", "Awb::init() implementation",
+    ("src/ipa/ipu3/algorithms/awb.cpp", "Awb::init() implementation",
      r"(Awb::~Awb\(\) = default;\n)",
      "{1}\n" + AWB_INIT + "\n", 1),
 
-    ("awb.cpp", "apply blue gain bias",
+    ("src/ipa/ipu3/algorithms/awb.cpp", "apply blue gain bias",
      r"context\.activeState\.awb\.gains\.blue = asyncResults_\.blueGain;",
      "context.activeState.awb.gains.blue = asyncResults_.blueGain * blueBias_;", 1),
 
-    ("awb.cpp", "apply green gain bias",
+    ("src/ipa/ipu3/algorithms/awb.cpp", "apply green gain bias",
      r"context\.activeState\.awb\.gains\.green = asyncResults_\.greenGain;",
      "context.activeState.awb.gains.green = asyncResults_.greenGain * greenBias_;", 1),
 
-    ("awb.cpp", "apply red gain bias",
+    ("src/ipa/ipu3/algorithms/awb.cpp", "apply red gain bias",
      r"context\.activeState\.awb\.gains\.red = asyncResults_\.redGain;",
      "context.activeState.awb.gains.red = asyncResults_.redGain * redBias_;", 1),
 
-    ("awb.cpp", "harden first-frame awb_en assert",
+    ("src/ipa/ipu3/algorithms/awb.cpp", "harden first-frame awb_en assert",
      r"\tASSERT\(stats->stats_3a_status\.awb_en\);\n",
      "\tif (!stats->stats_3a_status.awb_en) {\n"
      "\t\tLOG(IPU3Awb, Warning) << \"AWB stats not enabled yet, skipping frame\";\n"
      "\t\treturn;\n"
      "\t}\n", 1),
 
-    ("af.cpp", "configure() fully resets the AF scan state",
+    ("src/ipa/ipu3/algorithms/af.cpp", "configure() fully resets the AF scan state",
      r"(/\* Initial focus value \*/\n\tcontext\.activeState\.af\.focus = 0;\n)",
      "{1}"
      "\t/*\n"
@@ -264,7 +286,7 @@ OPS = [
      "\t/* Wait for the exposure to settle before starting the scan. */\n"
      "\tstartupSkipCounter_ = startupSkipFrames_;\n", 1),
 
-    ("af.cpp", "process() skips frames after a (re)configuration",
+    ("src/ipa/ipu3/algorithms/af.cpp", "process() skips frames after a (re)configuration",
      r"(ASSERT\(afRawBufferLen < IPU3_UAPI_AF_Y_TABLE_MAX_SIZE\);\n)",
      "{1}"
      "\t/*\n"
@@ -276,6 +298,26 @@ OPS = [
      "\t\tstartupSkipCounter_--;\n"
      "\t\treturn;\n"
      "\t}\n", 1),
+
+    ("src/libcamera/ipc_pipe_unixsocket.cpp",
+     "drop async IPA messages during synchronous IPC calls",
+     r"(/\* Received unexpected data, this means it's a call from the IPA\. \*/\n)",
+     "{1}"
+     "\t/*\n"
+     "\t * A synchronous call is in progress (callData_ is not empty): the\n"
+     "\t * caller sits in the nested event loop of IPCPipeUnixSocket::call(),\n"
+     "\t * typically a pipeline handler stopping or reconfiguring the\n"
+     "\t * pipeline. Emitting now runs IPA proxy handlers against\n"
+     "\t * half-freed state and crashes (SIGSEGV in V4L2BufferCache, seen\n"
+     "\t * with WirePlumber). The message belongs to a session being stopped\n"
+     "\t * or reconfigured, so it is stale by the time the call returns;\n"
+     "\t * drop it.\n"
+     "\t */\n"
+     "\tif (!callData_.empty()) {\n"
+     "\t\tLOG(IPCPipe, Warning)\n"
+     "\t\t\t<< \"Dropping async IPA message received during a sync call\";\n"
+     "\t\treturn;\n"
+     "\t}\n\n", 1),
 ]
 
 
@@ -291,8 +333,8 @@ def die(message):
 
 def restore(root):
     for name in FILES:
-        src = root / ALGO_DIR / (name + ".orig")
-        dst = root / ALGO_DIR / name
+        src = root / (name + ".orig")
+        dst = root / name
         if not src.exists():
             print("no backup for " + name + ", skipping")
             continue
@@ -314,9 +356,9 @@ def main():
         restore(root)
         return
 
-    if not (root / ALGO_DIR).is_dir():
-        die(str(root / ALGO_DIR) + " does not exist.\n"
-            "Pass the root of a libcamera source tree (the directory containing src/ipa/ipu3/).")
+    if not all((root / d).is_dir() for d in PATCH_ROOTS):
+        die("the tree does not look like a libcamera source root.\n"
+            "Pass the root of a libcamera source tree (the directory containing src/).")
 
     version_file = root / "meson.build"
     if version_file.exists():
@@ -328,12 +370,12 @@ def main():
 
     contents = {}
     for name in FILES:
-        path = root / ALGO_DIR / name
+        path = root / name
         if not path.is_file():
             die("missing file: " + str(path))
         contents[name] = path.read_text(encoding="utf-8")
 
-    if "int Af::init(" in contents["af.cpp"] or "int Awb::init(" in contents["awb.cpp"]:
+    if "int Af::init(" in contents[FILES[1]] or "int Awb::init(" in contents[FILES[3]]:
         die("the tree appears to be patched already.\n"
             "Re-clone, or run with --restore to put the .orig files back.")
 
@@ -356,13 +398,13 @@ def main():
         print("  ok: " + name + ": " + desc)
 
     for name in FILES:
-        path = root / ALGO_DIR / name
-        backup = root / ALGO_DIR / (name + ".orig")
+        path = root / name
+        backup = root / (name + ".orig")
         if not backup.exists():
             shutil.copy2(path, backup)
         path.write_text(contents[name], encoding="utf-8")
 
-    print("all " + str(len(OPS)) + " patches applied to " + str(root / ALGO_DIR))
+    print("all " + str(len(OPS)) + " patches applied to " + str(root))
     print("originals saved as <file>.orig; re-run with --restore to undo.")
 
 
