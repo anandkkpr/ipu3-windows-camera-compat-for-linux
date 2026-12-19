@@ -14,6 +14,20 @@ behaviour: 7 lens moves per focus pass (5 coarse + 2 fine), lock in
 ~2.5 s, no duplicate sweeps per application start, at most 2 motion
 re-sweeps per stream, in-process IPA with no coredumps.
 
+Final install (v1.0, system-wide, verified):
+- `/usr/lib64/libcamera.so.0.7.2` — patched build, configured with
+  `-Dprefix=/usr -Dlibdir=lib64` (the default `/usr/local` prefix made
+  every camera disappear after install); `.orig` kept.
+- `/usr/lib64/libcamera/ipa/ipa_ipu3.so` — new build; previous module kept
+  as `.v3.orig`, distro module as `.orig`; distro signature moved to
+  `.sign.dist-off` so the unsigned module loads in-process.
+- `/usr/share/libcamera/ipa/ipu3/ov5693.yaml` + `ov5670.yaml` — installed
+  root-owned; the previously tuned file kept as `ov5693.yaml.orig`.
+- Test-mode environment unset; WirePlumber restarted.
+- Verified: both cameras added, `Starting worker` count 0, AF tuning line
+  read from `/usr/share`, no new coredumps, and the owner confirmed the
+  rear camera focuses correctly in a real application.
+
 ---
 
 ## Known state at session start
