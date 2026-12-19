@@ -223,6 +223,22 @@ all three:
   (variance / mean brightness squared), so exposure changes cannot
   masquerade as focus changes.
 
+Which lens range is swept matters as much as how: on this module the
+whole travel is covered by the first ~80 DAC codes and then repeats
+(measured: settled frames at 0/80/160, 10/90 and 40/120 are identical,
+while 0 and 40 differ), so the sweep is bounded by the tunable
+`maxCoarsePosition` (80) and samples every 4 codes. A 0..1023 sweep only
+ever visited aliased positions, which is why the lock used to land on a
+different focus distance from run to run.
+
+While holding, the AF grid is compared with a reference recorded once the
+lens has settled; the difference is normalised by the mean, so it is
+scale invariant, and the trigger adapts to the measured noise floor.
+`refocusFrames` consecutive frames must exceed it, `refocusCooldownFrames`
+must have elapsed since the last sweep, and `maxRescans` (2) caps how
+often a stream may re-sweep at all — without those limits a normal pan
+re-triggered a full sweep several times in a row.
+
 Result on hardware: full sweep, then lock at a visually sharp position;
 ~7.5 s to first lock (2 s AGC settle + ~4 s coarse + ~1.5 s fine), after
 which the lens stays still. A per-frame debug log (`IPU3Af:DEBUG`) prints

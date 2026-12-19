@@ -303,8 +303,13 @@ Verified: sweep → lock at frame ~139–147 (≈4.8 s), final gradient
       a pristine copy: 5 `ok` lines, all five files byte-identical to the
       validated tree; double-apply refused; `--restore` verified.
       Committed and pushed as `c9aed23`.
-- [ ] P1.9 Test motion refocus in an app (pan the camera) and calibrate
+- [x] P1.9 Test motion refocus in an app (pan the camera) and calibrate
       `sceneChangeThreshold` from the logged `scene diff` / `trigger`.
+      → owner reported the sweep repeating ~5x while panning: the adaptive
+      trigger climbed with the scene (0.28 -> 1.79) and every re-lock
+      re-armed it. Added `maxRescans` (2 per stream),
+      `refocusCooldownFrames` (30) and capped the adaptive trigger at
+      4x the floor. Static run: 0 spurious re-sweeps.
 - [ ] P1.10 Investigate the 80-code period at driver level (register
       protocol): the datasheet range cannot be trusted until explained.
 

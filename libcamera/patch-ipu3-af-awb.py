@@ -153,6 +153,11 @@ private:
 	uint32_t lockSettleCounter_;
 	/* Running average of the grid difference, i.e. the noise floor. */
 	double sceneDiffAvg_;
+	/* Re-sweeps allowed per stream, and the gap between them. */
+	uint32_t maxRescans_;
+	uint32_t rescansDone_;
+	uint32_t cooldownFrames_;
+	uint32_t cooldownCounter_;
 	/* Frames still to skip after the last (re)configuration. */
 	uint32_t startupSkipCounter_;
 };
@@ -277,7 +282,8 @@ Af::Af()
 	  fineRange_(kFineRange), focusHold_(false),
 	  startupSkipFrames_(10), settleFrames_(2), maxCoarseStep_(kMaxFocusSteps),
 	  refocusFrames_(10), outOfFocusCounter_(0), sceneChangeThreshold_(0.10),
-	  lockSettleCounter_(0), sceneDiffAvg_(0.0), startupSkipCounter_(0)
+	  lockSettleCounter_(0), sceneDiffAvg_(0.0), maxRescans_(2), rescansDone_(0),
+	  cooldownFrames_(30), cooldownCounter_(0), startupSkipCounter_(0)
 {
 }
 
@@ -304,6 +310,8 @@ int Af::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
 	maxCoarseStep_ = tuningData["maxCoarsePosition"].get<uint32_t>(kMaxFocusSteps);
 	refocusFrames_ = tuningData["refocusFrames"].get<uint32_t>(10);
 	sceneChangeThreshold_ = tuningData["sceneChangeThreshold"].get<double>(0.10);
+	maxRescans_ = tuningData["maxRescans"].get<uint32_t>(2);
+	cooldownFrames_ = tuningData["refocusCooldownFrames"].get<uint32_t>(30);
 
 	if (maxChange_ <= 0.0 || maxChange_ >= 1.0 || fineRange_ <= 0.0 || fineRange_ >= 1.0 ||
 	    ignoreFrames_ == 0 || coarseSearchStep_ == 0 || fineSearchStep_ == 0) {
@@ -320,7 +328,9 @@ int Af::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
 		<< ", startupSkipFrames " << startupSkipFrames_
 		<< ", settleFrames " << settleFrames_
 		<< ", refocusFrames " << refocusFrames_
-		<< ", sceneChangeThreshold " << sceneChangeThreshold_;
+		<< ", sceneChangeThreshold " << sceneChangeThreshold_
+		<< ", maxRescans " << maxRescans_
+		<< ", refocusCooldownFrames " << cooldownFrames_;
 
 	return 0;
 }
@@ -529,6 +539,8 @@ void Af::afReset(IPAContext &context)
 	focus_ = 0;
 	coarseSamples_.clear();
 	sceneReference_.clear();
+	rescansDone_ = 0;
+	cooldownCounter_ = 0;
 	lockSettleCounter_ = 0;
 	sceneDiffAvg_ = 0.0;
 	context.activeState.af.stable = false;
@@ -754,12 +766,21 @@ void Af::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
 			 */
 			sceneDiffAvg_ = sceneDiffAvg_ * 0.9 + sceneDiff * 0.1;
 
-			const double trigger = std::max(sceneChangeThreshold_,
-							sceneDiffAvg_ * 2.5);
+			/* Cap the adaptive part: while panning it would keep
+			 * climbing with the scene and never trigger again. */
+			const double trigger = std::min(std::max(sceneChangeThreshold_,
+								 sceneDiffAvg_ * 2.5),
+							sceneChangeThreshold_ * 4.0);
 
 			LOG(IPU3Af, Debug) << "scene diff " << sceneDiff
 					   << " avg " << sceneDiffAvg_
 					   << " trigger " << trigger;
+
+			if (cooldownCounter_ > 0) {
+				cooldownCounter_--;
+				outOfFocusCounter_ = 0;
+				return;
+			}
 
 			if (!afIsOutOfFocus(context) && sceneDiff <= trigger) {
 				outOfFocusCounter_ = 0;
@@ -768,6 +789,14 @@ void Af::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
 			if (++outOfFocusCounter_ < refocusFrames_)
 				return;
 			outOfFocusCounter_ = 0;
+
+			/* At most maxRescans_ re-sweeps per stream: past that the
+			 * lock is kept, so the lens cannot hunt indefinitely. */
+			if (rescansDone_ >= maxRescans_)
+				return;
+
+			rescansDone_++;
+			cooldownCounter_ = cooldownFrames_;
 			afReset(context);
 			return;
 		}

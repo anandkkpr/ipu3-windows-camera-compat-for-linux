@@ -9,6 +9,11 @@
 # contrast, refines around it, and (with focusHold: true) then holds the
 # lens still - no constant clicking.
 #
+# While holding, the AF grid is compared with the reference recorded at
+# lock time, so a real scene change re-sweeps. The number of re-sweeps per
+# stream is capped by maxRescans (2): past that the lock is kept, so the
+# lens cannot hunt indefinitely.
+#
 # The Awb gain biases multiply the grey-world white balance gains. If
 # whites look yellow, raise blueGainBias a little (and/or lower
 # redGainBias); if they look blue, do the opposite. Changes take effect on
@@ -37,6 +42,9 @@ algorithms:
                              # sample is taken with the lens at rest
       refocusFrames: 10      # consecutive out-of-focus frames required to
                              # re-sweep while holding (noise rejection)
+      maxRescans: 2          # at most this many re-sweeps per stream, so the
+                             # lens cannot hunt indefinitely
+      refocusCooldownFrames: 30  # minimum gap between re-sweeps
   - Agc:
   - Awb:
       # Grey-world gain multipliers, tune by eye.
