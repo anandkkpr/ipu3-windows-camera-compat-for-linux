@@ -115,7 +115,10 @@ scripts/check-cameras-post-libcamera-patch.sh
                                       sensor probes, installed library and
                                       IPA module, tuning, camera count,
                                       isolated workers, coredumps — with
-                                      next steps for anything wrong
+                                      next steps for anything wrong; when no
+                                      camera appears it names the cause
+                                      (failed sensor probe, busy device,
+                                      stale library or missing board data)
 
 docs/board-data-notes.md      measured PMIC/rail/GPIO wiring
 docs/root-cause-ad5823.md     the "no cameras" v4l2-async investigation

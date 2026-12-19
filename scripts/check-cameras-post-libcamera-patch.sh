@@ -180,9 +180,38 @@ if printf '%s' "$cam_out" | grep -q 'Device or resource busy'; then
 elif [ "$n_cam" -ge 2 ]; then
 	pass "$n_cam cameras found: $(printf '%s' "$cam_out" | grep -E '^[0-9]+: ' | sed 's/^[0-9]*: //' | paste -sd', ' -)"
 else
-	problem "cam -l lists $n_cam camera(s)" \
-		"With the kernel graph healthy this points at the installed library
-         or IPA module; the checks above name the specific fix."
+	# No cameras: find out automatically whether the kernel ever completed
+	# the graph, because one failed sensor hides both cameras.
+	now_fail="$(journal_k | grep -E 'probe with driver (ov5693|ov5670) failed' | tail -1 || true)"
+	now_graph="$(journal_k | grep -o 'Connected [0-9]* cameras' | tail -1 || true)"
+	old_fail="$(journalctl -k --no-pager 2>/dev/null \
+		| grep -E 'probe with driver (ov5693|ov5670) failed' | tail -1 || true)"
+
+	if [ -n "$now_fail" ]; then
+		printf '  cause: %s\n' "$(printf '%s' "$now_fail" | sed 's/.*kernel: //')"
+		problem "cam -l lists $n_cam camera(s): a sensor failed to probe this boot" \
+			"A failed sensor leaves the IPU3 async graph incomplete, so
+         libcamera sees no cameras at all (the media entities exist, but the
+         subdevice nodes are never created). Reboot; if the same sensor keeps
+         failing, check the camera power rails in docs/board-data-notes.md.
+         While it is in this state the back camera is not lost, it is simply
+         not exposed."
+	elif [ -n "$old_fail" ] && [ -z "${now_fail:-}" ]; then
+		note "a sensor failed to probe in an earlier boot ($(printf '%s' "$old_fail" | sed 's/.*kernel: //'))"
+		note "this boot is clean — reboot again if cameras are still missing"
+		problem "cam -l lists $n_cam camera(s)" \
+			"The kernel graph was healthy earlier, so this points at the
+         installed library or IPA module; the checks above name the fix."
+	elif [ -n "$now_graph" ]; then
+		problem "cam -l lists $n_cam camera(s) although the kernel reports '$now_graph'" \
+			"The kernel side is fine, so the problem is in libcamera: confirm the
+         soname symlink, the library's IPA directory, the module and the
+         signature file checks above, then re-run ./scripts/repatch-libcamera.sh."
+	else
+		problem "cam -l lists $n_cam camera(s) and the kernel reported no camera graph" \
+			"The board-data patch may be missing or a module failed to load. Run
+         ./scripts/install.sh (DKMS), reboot, and re-run this check."
+	fi
 fi
 if [ "$VERBOSE" -eq 1 ]; then
 	printf '%s\n' "$cam_out" | sed 's/^/    /'

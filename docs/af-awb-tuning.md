@@ -361,6 +361,10 @@ cast is normal for any camera.
   for exactly this situation: it reports the loaded library and its IPA
   path, the module's signature state, the tuning values, the camera count,
   isolated workers and coredumps, and prints the fix for whatever fails.
+  When no camera is enumerated it works out the cause itself: a sensor that
+  failed to probe this boot (which hides *both* cameras, because the IPU3
+  graph is all-or-nothing), a device held open by another process, a kernel
+  that never reported the camera graph, or a libcamera-side problem.
 - The script repairs the `libcamera.so.0.7` soname symlink if an update left
   it pointing at a stale file (that shows up as "no cameras" while the
   library itself looks fine), and it only creates `.orig` backups once, so a
