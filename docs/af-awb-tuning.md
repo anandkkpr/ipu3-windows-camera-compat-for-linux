@@ -281,13 +281,29 @@ meson setup libcamera/build
 ninja -C libcamera/build src/ipa/ipu3/ipa_ipu3.so
 ```
 
+Configure the build for the system layout first — with the default
+`/usr/local` prefix the installed library searches
+`/usr/local/lib64/libcamera/ipa`, finds no IPA module and every camera
+disappears:
+
+```
+meson configure libcamera/build -Dprefix=/usr -Dlibdir=lib64
+ninja -C libcamera/build src/libcamera/libcamera.so.0.7.2 \
+      src/ipa/ipu3/ipa_ipu3.so
+```
+
 Then swap in the new IPA module and install the tuning files:
 
 ```
 find /usr/lib64 -name 'ipa_ipu3.so'                     # locate it once
 sudo cp /usr/lib64/libcamera/ipa/ipa_ipu3.so{,.orig}   # adjust path
-sudo cp libcamera/build/src/ipa/ipu3/ipa_ipu3.so \
+sudo install -o root -g root -m 0755 \
+     libcamera/build/src/ipa/ipu3/ipa_ipu3.so \
      /usr/lib64/libcamera/ipa/ipa_ipu3.so
+# Our module is unsigned: move the distribution signature aside, or
+# libcamera isolates the module and the IPC crash class returns.
+sudo mv /usr/lib64/libcamera/ipa/ipa_ipu3.so.sign \
+        /usr/lib64/libcamera/ipa/ipa_ipu3.so.sign.dist-off
 sudo cp libcamera/tuning/ov5693.yaml libcamera/tuning/ov5670.yaml \
      /usr/share/libcamera/ipa/ipu3/
 ```

@@ -191,12 +191,26 @@ quoted in fish syntax when handed to the owner).
   - Verify crashes with `coredumpctl list`.
 - Leave test mode: `systemctl --user unset-environment
   LD_LIBRARY_PATH LIBCAMERA_IPA_MODULE_PATH` + restart wireplumber.
-- Permanent install: back up with `.orig` suffix, then copy
-  `build/src/libcamera/libcamera.so.0.7.2` → `/usr/lib64/` and
-  `build/src/ipa/ipu3/ipa_ipu3.so` → `/usr/lib64/libcamera/ipa/`.
-  Tuning files go to `/usr/share/libcamera/ipa/ipu3/`. The system
-  proxy worker does NOT need replacing (in-process modules use no
-  worker).
+- Permanent install (all `sudo`, all with backups):
+  1. The build **must** be configured for the system layout, or the
+     installed library looks in `/usr/local/lib64/libcamera/ipa` and
+     finds no IPA — every camera then disappears:
+     `meson configure build -Dprefix=/usr -Dlibdir=lib64` then rebuild.
+  2. Back up `/usr/lib64/libcamera.so.0.7.2` → `.orig`, then
+     `sudo install -o root -g root -m 0755 build/src/libcamera/libcamera.so.0.7.2 /usr/lib64/`.
+  3. Back up `/usr/lib64/libcamera/ipa/ipa_ipu3.so` → `.v3.orig`, then
+     `sudo install -o root -g root -m 0755 build/src/ipa/ipu3/ipa_ipu3.so /usr/lib64/libcamera/ipa/`.
+  4. **Move the distro signature aside**:
+     `sudo mv .../ipa_ipu3.so.sign .../ipa_ipu3.so.sign.dist-off`.
+     Our module is unsigned; a stale signature next to it makes
+     `isSignatureValid()` isolate it and the crash class returns.
+  5. `sudo install -o root -g root -m 0644 -t /usr/share/libcamera/ipa/ipu3/`
+     both tuning YAMLs (keep `<name>.yaml.orig` for the old one).
+  6. Leave test mode, restart wireplumber, verify: both cameras added,
+     **0** `Starting worker`, correct `AF tuning:` line from
+     `/usr/share/libcamera/ipa/ipu3/`, clean `coredumpctl`.
+  The system proxy worker does NOT need replacing (in-process modules
+  use no worker).
 
 ## Pitfalls (learned the hard way)
 
