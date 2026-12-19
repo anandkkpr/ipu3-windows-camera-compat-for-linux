@@ -30,7 +30,9 @@ algorithms:
       maxChange: 0.40        # normalised contrast change that triggers
                              # a re-sweep while holding (0..1)
       ignoreFrames: 10       # frames skipped after an out-of-focus reset
-      coarseSearchStep: 4    # lens steps per coarse sweep sample
+      coarseSearchStep: 20   # lens steps per coarse sweep sample: with the
+                             # 80-code window this is 5 samples, i.e. two
+                             # short bursts of lens movement
       maxCoarsePosition: 80  # end of the sweep; this VCM maps the whole
                              # focus travel into the first 80 DAC codes
                              # and repeats it beyond (measured)

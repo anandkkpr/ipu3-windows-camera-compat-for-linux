@@ -227,7 +227,9 @@ Which lens range is swept matters as much as how: on this module the
 whole travel is covered by the first ~80 DAC codes and then repeats
 (measured: settled frames at 0/80/160, 10/90 and 40/120 are identical,
 while 0 and 40 differ), so the sweep is bounded by the tunable
-`maxCoarsePosition` (80) and samples every 4 codes. A 0..1023 sweep only
+`maxCoarsePosition` (80) and samples every 20 codes there, i.e. five
+positions in one short burst of lens movement rather than 21 separate
+steps. A 0..1023 sweep only
 ever visited aliased positions, which is why the lock used to land on a
 different focus distance from run to run.
 

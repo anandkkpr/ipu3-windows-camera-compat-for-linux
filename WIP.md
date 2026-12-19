@@ -315,6 +315,12 @@ Verified: sweep → lock at frame ~139–147 (≈4.8 s), final gradient
       Measured: fine positions [67, 69], lock at frame ~143, gradient
       8.73 vs 8.79 best in run 1; 7.83 vs 8.73 in run 2. Owner may ask
       to revert (set `fineSweepSamples: 0`) if it looks too soft.
+- [x] P1.12 Cut the audible lens bursts: owner counted ~5 clicks per
+      pass. Coarse sweep shortened from 21 samples (step 4) to 5 samples
+      (step 20) over the 80-code window, plus the 2 fine samples.
+      Measured: 7 lens moves total, lock at frame ~75 (2.5 s, was 4.8 s),
+      gradient 8.11-8.18 of 8.14-8.37 best — better than the 3-sample
+      variant (7.43-7.48 of 7.53-7.99).
 - [ ] P1.10 Investigate the 80-code period at driver level (register
       protocol): the datasheet range cannot be trusted until explained.
 
