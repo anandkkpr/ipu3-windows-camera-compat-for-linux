@@ -186,10 +186,16 @@ fi
 
 say "Restarting WirePlumber"
 systemctl --user restart wireplumber || true
-sleep 6
+
+# Camera enumeration is not instant; poll instead of guessing one sleep.
+for _ in $(seq 1 20); do
+	cameras="$(journalctl --user -b --since '-1 min' --no-pager 2>/dev/null \
+		| grep -c 'Adding camera' || true)"
+	[ "$cameras" -ge 2 ] && break
+	sleep 1
+done
 
 say "Verifying"
-cameras="$(journalctl --user -b --since '-1 min' --no-pager 2>/dev/null | grep -c 'Adding camera' || true)"
 workers="$(journalctl --user -b --since '-1 min' --no-pager 2>/dev/null | grep -ci 'Starting worker' || true)"
 printf 'cameras added in the last minute : %s (expect 2)\n' "$cameras"
 printf 'isolated IPA workers              : %s (expect 0)\n' "$workers"
@@ -204,6 +210,12 @@ else
 	printf 'IPA module     : %s%s\n' "$IPA_SO" \
 		"$([ -e "$IPA_SO" ] && echo '' || echo ' (MISSING)')"
 	printf 'IPA module dir : %s\n' "$ipa_module_dir"
+	printf '\nKernel view of the camera graph:\n'
+	journalctl -k -b --no-pager 2>/dev/null \
+		| grep -iE 'Connected [0-9]+ cameras|probe with driver (ov5693|ov5670) failed|ov5670_identify' \
+		| tail -4 || true
+	printf '  (if a sensor failed to probe, the whole IPU3 async graph stays\n'
+	printf '   incomplete and libcamera sees no cameras at all - reboot first)\n'
 	printf '\nRecent libcamera log lines:\n'
 	journalctl --user -b --since '-1 min' --no-pager 2>/dev/null \
 		| grep -iE 'libcamera v|IPAManager|ipa_ipu3|Adding camera' | tail -8 || true
