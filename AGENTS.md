@@ -38,11 +38,9 @@ before making changes.
    owner can observe the result.
    In all cases the agent prints the exact command first and waits for
    the owner's `f`/`n` before executing or continuing.
-4. **Track progress in `WIP.md`.** The checklist file at the repo root
-   is the source of truth for where we are. Update it after every
-   completed step (tick the box, add the observed result) so work can
-   stop and resume at any time; on resume, read `WIP.md` first and
-   continue from the first unticked item.
+4. **Keep the documentation true.** `AGENTS.md`, `docs/af-awb-tuning.md`
+   and `README.md` must describe what is actually installed and shipped.
+   (`WIP.md`, the temporary session checklist, was retired at v1.1.)
 5. **Verify before claiming success.** A step is only ticked when its
    command output actually shows the expected result.
 6. **Owner shorthand.** The owner replies with short codes:
@@ -101,13 +99,13 @@ IPU3-based 2-in-1 laptop running Fedora:
 - `docs/af-awb-tuning.md` — the deep technical write-up (root-cause
   analysis, tuning methodology, failed-experiment history). The README
   is the layperson-friendly summary; keep it that way.
-- `WIP.md` — live checklist of the current work session (steps done,
-  commands run, observed results). Read it first when resuming.
+- `scripts/repatch-libcamera.sh` — re-applies the libcamera patch after a
+  package update (patch, reconfigure, build, install, verify).
 - The patcher applies to the **separate libcamera source tree** at
   `~/www/libcamera` (git, tag v0.7.2) with a meson `build/` directory
   inside it. This repo only carries the patcher, tuning files and docs.
 
-## Current state — v1.0 (feature complete, December 2026)
+## Current state — v1.1 (feature complete, December 2026)
 
 Shipped and verified on hardware. `docs/af-awb-tuning.md` has the full
 story; the short version:
@@ -121,6 +119,8 @@ story; the short version:
 - Measured: 7 lens moves per pass, lock in ~2.5 s, sharpness 8.1-8.2 of
   ~8.3 best available from the same sweep.
 - AWB: first-frame `awb_en` assert hardened, per-channel gain biases.
+- Maintenance: `scripts/repatch-libcamera.sh` re-applies everything after a
+  libcamera package update (see the permanent-install notes below).
 - libcamera: unsigned modules built from this tree load in-process
   (`IPAManager::isSignatureValid()`), so the isolated-IPA reentrancy
   crash class (SIGSEGV in `V4L2BufferCache` on stream renegotiation) is
@@ -158,14 +158,14 @@ sceneChangeThreshold: 0.10
 
 ## Remaining work
 
-Nothing blocking; v1.0 is feature complete.
+Nothing blocking; v1.1 is feature complete.
 
 Open investigation (optional, not a defect): why the VCM only uses DAC
 codes 0-79. Measured on settled frames, codes 0/80/160 and 10/90 and
 40/120 produce identical images while 0 and 40 differ, i.e. the driver's
 0..1023 range is a sawtooth. The tuning works around it
 (`maxCoarsePosition`); explaining it would need register-level work on
-`src/ad5823.c` (see `WIP.md` P1.10).
+`src/ad5823.c`: why does the lens only respond to the first 80 DAC codes?
 
 ## Build, test and install workflow
 

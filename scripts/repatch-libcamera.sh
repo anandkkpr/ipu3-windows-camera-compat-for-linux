@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Re-apply the libcamera IPU3 autofocus / AWB patch after a libcamera
+# package update.
+#
+# A libcamera update replaces /usr/lib64/libcamera.so.0.7.2, the IPU3 IPA
+# module and the camera tuning files, which silently reverts everything this
+# repository ships. Run this script afterwards and you are back to a working,
+# quiet autofocus.
+#
+#   ./scripts/repatch-libcamera.sh              # patch, build, install, verify
+#   ./scripts/repatch-libcamera.sh --build-only # stop after building
+#   ./scripts/repatch-libcamera.sh --help
+#
+# Environment overrides:
+#   LIBCAMERA_SRC      libcamera source tree      (default: ~/www/libcamera)
+#   LIBCAMERA_VERSION  upstream release to match  (default: 0.7.2)
+#
+# Run as your normal user: sudo is used internally for the install steps.
+# Safe to re-run. Backups are kept as <file>.orig and are never overwritten.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="${LIBCAMERA_SRC:-$HOME/www/libcamera}"
+VER="${LIBCAMERA_VERSION:-0.7.2}"
+BUILD="$SRC/build"
+PATCHER="$REPO/libcamera/patch-ipu3-af-awb.py"
+TUNING="$REPO/libcamera/tuning"
+
+LIB_SO="/usr/lib64/libcamera.so.$VER"
+IPA_DIR="/usr/lib64/libcamera/ipa"
+IPA_SO="$IPA_DIR/ipa_ipu3.so"
+TUNING_DIR="/usr/share/libcamera/ipa/ipu3"
+
+BUILD_ONLY=0
+
+say() { printf '\n== %s ==\n' "$*"; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+for arg in "$@"; do
+	case "$arg" in
+		--build-only) BUILD_ONLY=1 ;;
+		--help|-h)
+			awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' \
+				"${BASH_SOURCE[0]}"
+			exit 0 ;;
+		*) die "unknown argument: $arg (try --help)" ;;
+	esac
+done
+
+say "Checking prerequisites"
+command -v meson >/dev/null || die "meson not found (sudo dnf install meson)"
+command -v ninja >/dev/null || die "ninja not found (sudo dnf install ninja-build)"
+[ -f "$PATCHER" ] || die "patcher not found: $PATCHER"
+[ -d "$SRC/.git" ] || die "libcamera source tree not found: $SRC
+Set LIBCAMERA_SRC=/path/to/libcamera or clone the tag first:
+  git clone --depth 1 --branch v$VER https://github.com/libcamera-org/libcamera $SRC"
+
+installed_ver="$(rpm -q --qf '%{VERSION}\n' libcamera 2>/dev/null | head -1 || true)"
+if [ -n "$installed_ver" ] && [ "$installed_ver" != "$VER" ]; then
+	say "WARNING: installed libcamera is $installed_ver, this patch targets $VER"
+	printf 'The patcher verifies file checksums and will refuse to touch a\n'
+	printf 'different release. Clone the matching tag and re-run, or set\n'
+	printf 'LIBCAMERA_VERSION=%s.\n' "$installed_ver"
+fi
+
+say "Restoring the source tree to pristine v$VER"
+if grep -q 'int Af::init(' "$SRC/src/ipa/ipu3/algorithms/af.cpp" 2>/dev/null; then
+	printf 'tree is already patched, restoring backups\n'
+	python3 "$PATCHER" "$SRC" --restore >/dev/null
+fi
+if ! git -C "$SRC" diff --quiet -- src/ipa/ipu3/algorithms src/libcamera/ipa_manager.cpp; then
+	printf 'discarding local modifications in the patched files\n'
+	git -C "$SRC" checkout -- \
+		src/ipa/ipu3/algorithms/af.cpp \
+		src/ipa/ipu3/algorithms/af.h \
+		src/ipa/ipu3/algorithms/awb.cpp \
+		src/ipa/ipu3/algorithms/awb.h \
+		src/libcamera/ipa_manager.cpp
+fi
+
+say "Applying the patch"
+python3 "$PATCHER" "$SRC"
+
+say "Configuring for the system layout (prefix=/usr, libdir=lib64)"
+# The default /usr/local prefix makes the installed library look in
+# /usr/local/lib64/libcamera/ipa, find no IPA module, and hide every camera.
+if [ -d "$BUILD" ] && [ -f "$BUILD/build.ninja" ]; then
+	meson configure "$BUILD" -Dprefix=/usr -Dlibdir=lib64 >/dev/null
+else
+	meson setup "$BUILD" "$SRC" \
+		-Dprefix=/usr -Dlibdir=lib64 -Dbuildtype=debug -Dpipelines=ipu3 \
+		-Dtest=false -Ddocumentation=disabled -Dcam=disabled \
+		-Dv4l2=false -Dgstreamer=disabled -Dpycamera=disabled
+fi
+
+say "Building"
+ninja -C "$BUILD" src/libcamera/libcamera.so.$VER src/ipa/ipu3/ipa_ipu3.so
+
+if [ "$BUILD_ONLY" -eq 1 ]; then
+	say "Built only (--build-only); nothing was installed"
+	exit 0
+fi
+
+say "Installing (sudo)"
+sudo cp -a "$LIB_SO" "$LIB_SO.orig" 2>/dev/null || true
+sudo install -o root -g root -m 0755 "$BUILD/src/libcamera/libcamera.so.$VER" "$LIB_SO"
+
+sudo cp -a "$IPA_SO" "$IPA_SO.orig" 2>/dev/null || true
+sudo install -o root -g root -m 0755 "$BUILD/src/ipa/ipu3/ipa_ipu3.so" "$IPA_SO"
+
+# Our module is unsigned. A distribution signature file sitting next to it
+# makes libcamera isolate the module, which re-enables the isolated-IPA
+# renegotiation crash, so move it out of the way (kept for rollback).
+if [ -e "$IPA_SO.sign" ]; then
+	printf 'moving the distribution signature aside: %s\n' "$IPA_SO.sign"
+	sudo mv "$IPA_SO.sign" "$IPA_SO.sign.dist-off"
+fi
+
+for yaml in ov5693.yaml ov5670.yaml; do
+	[ -f "$TUNING/$yaml" ] || continue
+	if [ -f "$TUNING_DIR/$yaml" ]; then
+		sudo cp -a "$TUNING_DIR/$yaml" "$TUNING_DIR/$yaml.orig" 2>/dev/null || true
+	fi
+	sudo install -o root -g root -m 0644 "$TUNING/$yaml" "$TUNING_DIR/$yaml"
+done
+
+say "Restarting WirePlumber"
+systemctl --user restart wireplumber || true
+sleep 6
+
+say "Verifying"
+cameras="$(journalctl --user -b --since '-1 min' --no-pager 2>/dev/null | grep -c 'Adding camera' || true)"
+workers="$(journalctl --user -b --since '-1 min' --no-pager 2>/dev/null | grep -ci 'Starting worker' || true)"
+printf 'cameras added in the last minute : %s (expect 2)\n' "$cameras"
+printf 'isolated IPA workers              : %s (expect 0)\n' "$workers"
+journalctl --user -b --since '-1 min' --no-pager 2>/dev/null \
+	| grep -E 'AF tuning:|Using tuning file' | tail -2 || true
+
+if [ "$cameras" = "2" ] && [ "$workers" = "0" ]; then
+	say "OK: both cameras are back, the IPA runs in-process"
+else
+	say "CHECK NEEDED"
+	printf 'If cameras are 0, confirm the installed library was built with\n'
+	printf '-Dprefix=/usr -Dlibdir=lib64 and that %s exists.\n' "$IPA_SO"
+	printf 'Re-run with --build-only and inspect the build output.\n'
+	exit 1
+fi

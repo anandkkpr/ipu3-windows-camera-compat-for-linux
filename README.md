@@ -107,11 +107,36 @@ libcamera/tuning/ov5693.yaml          rear camera tuning (focus hold +
                                       WB bias knobs)
 libcamera/tuning/ov5670.yaml          front camera tuning (silences the
                                       fallback warning)
+scripts/repatch-libcamera.sh          re-applies the libcamera patch after
+                                      a libcamera package update
 
 docs/board-data-notes.md      measured PMIC/rail/GPIO wiring
 docs/root-cause-ad5823.md     the "no cameras" v4l2-async investigation
 docs/af-awb-tuning.md         the focus-clicking / yellow-cast fix
 ```
+
+## After a libcamera update
+
+A `libcamera` package update replaces the patched library, the IPU3 IPA
+module and the camera tuning files, so the focus fix silently disappears
+and the cameras go back to their old behaviour (or hide entirely). After
+every libcamera update, re-apply this repository's patch:
+
+```bash
+./scripts/repatch-libcamera.sh
+```
+
+It restores the configured libcamera source tree, re-applies the patch,
+rebuilds, installs both files as root (keeping `.orig` backups), moves the
+package's IPA signature aside so the unsigned module loads in-process,
+installs the tuning files and verifies that both cameras come back with
+**no** isolated IPA worker. `--build-only` stops after the build.
+
+The script expects a libcamera v0.7.2 source tree at `~/www/libcamera`
+(override with `LIBCAMERA_SRC=/path/to/libcamera`). If the distribution
+moves to a newer libcamera, clone that tag and check whether the patch
+still applies — the patcher verifies the pristine sources and refuses to
+guess.
 
 ## License
 

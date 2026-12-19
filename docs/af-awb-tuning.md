@@ -338,11 +338,18 @@ cast is normal for any camera.
   the stream restarts (close/reopen the app). Setting `focusHold: false`
   in the YAML restores the stock continuous behaviour, again without a
   rebuild.
-- A `libcamera` package update overwrites both the IPA module and the
-  tuning files. After an update, redo the module swap and copy the tuning
-  files again (commands above). If libcamera moves past 0.7.2, re-run
-  the patcher against that version's sources; it will fail loudly rather
-  than patch something it does not recognize.
+- A `libcamera` package update overwrites the library, the IPA module and
+  the tuning files, reverting everything here. Run
+  `./scripts/repatch-libcamera.sh` afterwards: it restores and re-patches
+  the source tree, rebuilds with the right prefix, installs both files
+  with `.orig` backups, moves the distribution IPA signature aside (an
+  unsigned module with a signature file next to it is isolated, which
+  brings the renegotiation crash back), installs the tuning files and
+  verifies both cameras with no isolated worker.
+- The script targets a v0.7.2 source tree. If the distribution moves to a
+  newer libcamera, clone that tag, set `LIBCAMERA_VERSION`, and expect
+  the patcher to refuse if the sources no longer match — it verifies
+  SHA-256 of the pristine files rather than guessing.
 - The AF/AWB parts of the IPU3 IPA are identical in libcamera master at
   the time of writing, so the same approach ports forward; upstreaming
   the tunables would make all of this unnecessary.
