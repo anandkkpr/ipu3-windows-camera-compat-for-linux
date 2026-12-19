@@ -1,0 +1,23 @@
+# Re-probe the front camera sensor once at boot if its first probe failed.
+#
+# The OV5670 sometimes loses the race against its power rails and fails to
+# identify itself ("ov5670_identify_module() error", -EIO). Because the IPU3
+# camera graph completes all-or-nothing, that hides *both* cameras from
+# libcamera. Unbinding and rebinding the sensor recovers it.
+#
+# Runs before the display manager, so the user session (WirePlumber) starts
+# with a complete camera graph.
+[Unit]
+Description=Re-probe the IPU3 front camera sensor if its first probe failed
+Documentation=https://github.com/anandkkpr/ipu3-windows-camera-compat-for-linux
+After=systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/ipu3-camera-reprobe
+
+[Install]
+WantedBy=multi-user.target

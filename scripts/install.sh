@@ -78,6 +78,18 @@ say "Where the modules load from now"
 modinfo -n intel_skl_int3472_tps68470 || true
 modinfo -n ad5823 || true
 
+say "Installing the boot-time front-camera re-probe"
+# The OV5670 sometimes loses the boot race against its power rails and never
+# identifies itself; because the IPU3 graph is all-or-nothing that hides BOTH
+# cameras. This unit re-probes it once, before the display manager starts.
+sudo install -d -o root -g root -m 0755 /usr/local/libexec
+sudo install -o root -g root -m 0755 \
+	"$REPO/scripts/reprobe-camera-sensor.sh" /usr/local/libexec/ipu3-camera-reprobe
+sudo install -o root -g root -m 0644 \
+	"$REPO/systemd/ipu3-camera-reprobe.service" /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable ipu3-camera-reprobe.service >/dev/null
+
 say "If libcamera-tools is installed, camera list:"
 command -v cam >/dev/null 2>&1 && cam --list || \
 	echo "(cam not installed; skipping)"
@@ -88,3 +100,8 @@ echo "(dkms autoinstall on kernel install / boot). If a build ever fails"
 echo "on a future kernel series, check:"
 echo "  sudo dkms status"
 echo "  sudo cat /var/lib/dkms/$PKG/$VER/build/make.log"
+echo
+echo "If the front camera ever fails to probe at boot (both cameras then"
+echo "vanish), the installed ipu3-camera-reprobe.service retries it"
+echo "automatically. To retry by hand right now:"
+echo "  sudo systemctl start ipu3-camera-reprobe.service"

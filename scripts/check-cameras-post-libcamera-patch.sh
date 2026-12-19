@@ -192,7 +192,11 @@ else
 		problem "cam -l lists $n_cam camera(s): a sensor failed to probe this boot" \
 			"A failed sensor leaves the IPU3 async graph incomplete, so
          libcamera sees no cameras at all (the media entities exist, but the
-         subdevice nodes are never created). Reboot; if the same sensor keeps
+         subdevice nodes are never created). Retry the probe without
+         rebooting:
+           sudo systemctl start ipu3-camera-reprobe.service
+         (installed by ./scripts/install.sh; it also runs automatically at
+         boot). If that does not help, reboot; if the same sensor keeps
          failing, check the camera power rails in docs/board-data-notes.md.
          While it is in this state the back camera is not lost, it is simply
          not exposed."

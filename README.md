@@ -110,6 +110,9 @@ libcamera/tuning/ov5670.yaml          front camera tuning (silences the
 scripts/repatch-libcamera.sh          patches, builds and installs the
                                       libcamera side (first install and
                                       after any libcamera update)
+systemd/ipu3-camera-reprobe.service     boot-time retry of the front-camera
+                                      sensor probe (installed by install.sh)
+scripts/reprobe-camera-sensor.sh      the retry itself (unbind/rebind ov5670)
 scripts/check-cameras-post-libcamera-patch.sh
                                       read-only diagnostic: kernel modules,
                                       sensor probes, installed library and
@@ -154,8 +157,37 @@ the camera count and the isolated-worker count, and prints the exact fix for
 whatever fails:
 
 ```bash
-./scripts/check-cameras-post-libcamera-patch.sh          # add --verbose for detail
+./systemd/ipu3-camera-reprobe.service     boot-time retry of the front-camera
+                                      sensor probe (installed by install.sh)
+scripts/reprobe-camera-sensor.sh      the retry itself (unbind/rebind ov5670)
+scripts/check-cameras-post-libcamera-patch.sh          # add --verbose for detail
 ```
+
+### If the cameras disappear after a reboot
+
+Both cameras can vanish even though nothing was updated: the front sensor
+sometimes loses the boot race against its power rails and fails to identify
+itself (`ov5670_identify_module() error`, `-EIO`). The IPU3 camera graph
+completes all-or-nothing, so that single failure hides **both** cameras.
+
+`scripts/install.sh` installs `ipu3-camera-reprobe.service`, which retries
+the front sensor once at boot, before the display manager starts — so the
+desktop session comes up with a complete graph. To retry by hand:
+
+```bash
+sudo systemctl start ipu3-camera-reprobe.service
+```
+
+and to check the whole stack afterwards:
+
+```bash
+./systemd/ipu3-camera-reprobe.service     boot-time retry of the front-camera
+                                      sensor probe (installed by install.sh)
+scripts/reprobe-camera-sensor.sh      the retry itself (unbind/rebind ov5670)
+scripts/check-cameras-post-libcamera-patch.sh
+```
+
+It reports the failing sensor by name and points here when this is the cause.
 
 The script expects a libcamera v0.7.2 source tree at `~/www/libcamera`
 (override with `LIBCAMERA_SRC=/path/to/libcamera`). If the distribution
