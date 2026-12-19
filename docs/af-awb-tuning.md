@@ -349,6 +349,10 @@ cast is normal for any camera.
   unsigned module with a signature file next to it is isolated, which
   brings the renegotiation crash back), installs the tuning files and
   verifies both cameras with no isolated worker.
+- `scripts/repatch-libcamera.sh` locates the repository itself (it resolves
+  symlinks and falls back to the usual checkout paths, overridable with
+  `IPU3_CAMERA_REPO`), so it can be linked into `~/.local/bin` and run from
+  anywhere.
 - Script outputs belong in the repository's `build/` directory, which is
   git-ignored: `scripts/generate-upstream-patch.sh` writes the upstream
   patch there. The libcamera compile itself happens in

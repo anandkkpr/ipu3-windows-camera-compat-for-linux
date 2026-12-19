@@ -106,7 +106,9 @@ IPU3-based 2-in-1 laptop running Fedora:
   libcamera side (first install and after any libcamera update): patch,
   reconfigure, build, install library + IPA module + tuning YAMLs, verify.
   It is the only installer for the tuning files; `scripts/install.sh` is
-  kernel-modules only.
+  kernel-modules only. It resolves symlinks and locates the repository
+  itself, so it can be run from anywhere (e.g. linked into `~/.local/bin`);
+  `IPU3_CAMERA_REPO` overrides the lookup.
 - `build/` — git-ignored scratch for anything a script in this repository
   produces (`scripts/generate-upstream-patch.sh` writes its patch there).
   The libcamera compile happens in `$LIBCAMERA_SRC/build`, beside its

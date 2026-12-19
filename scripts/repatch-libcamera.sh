@@ -12,14 +12,36 @@
 #   ./scripts/repatch-libcamera.sh --help
 #
 # Environment overrides:
+#   IPU3_CAMERA_REPO   this repository            (auto-detected)
 #   LIBCAMERA_SRC      libcamera source tree      (default: ~/www/libcamera)
 #   LIBCAMERA_VERSION  upstream release to match  (default: 0.7.2)
+#
+# The script may be linked into ~/.local/bin and run from any directory; it
+# resolves symlinks and locates the repository itself.
 #
 # Run as your normal user: sudo is used internally for the install steps.
 # Safe to re-run. Backups are kept as <file>.orig and are never overwritten.
 set -euo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Find the repository even when this script is symlinked into ~/.local/bin:
+# resolve the symlink first, then fall back to the usual checkout locations.
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+REPO="${IPU3_CAMERA_REPO:-$(cd "$(dirname "$SELF")/.." && pwd)}"
+looks_like_repo() { [ -f "$1/libcamera/patch-ipu3-af-awb.py" ]; }
+if ! looks_like_repo "$REPO"; then
+	for cand in \
+		"$HOME/www/ipu3-windows-camera-compat-for-linux" \
+		"$HOME/ipu3-windows-camera-compat-for-linux" \
+		"/usr/local/src/ipu3-windows-camera-compat-for-linux"; do
+		if looks_like_repo "$cand"; then REPO="$cand"; break; fi
+	done
+fi
+looks_like_repo "$REPO" || {
+	printf 'ERROR: cannot locate the ipu3-windows-camera-compat-for-linux repository.\n' >&2
+	printf 'Set IPU3_CAMERA_REPO=/path/to/the/repository and re-run.\n' >&2
+	exit 1
+}
+
 SRC="${LIBCAMERA_SRC:-$HOME/www/libcamera}"
 VER="${LIBCAMERA_VERSION:-0.7.2}"
 BUILD="$SRC/build"
