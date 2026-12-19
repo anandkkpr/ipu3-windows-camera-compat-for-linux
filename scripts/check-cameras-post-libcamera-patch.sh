@@ -49,6 +49,19 @@ section() { printf '\n== %s ==\n' "$*"; }
 kv() { SUMMARY+=("$1=$2"); }
 
 journal_k() { journalctl -k -b --no-pager 2>/dev/null; }
+
+# A sensor's subdevice node exists only while its probe succeeded; the kernel
+# log keeps failures that were later recovered from.
+sensor_present() {
+	local want="$1" node
+	for node in /sys/class/video4linux/*/name; do
+		[ -r "$node" ] || continue
+		case "$(cat "$node" 2>/dev/null)" in
+			"$want"|"$want "*) return 0 ;;
+		esac
+	done
+	return 1
+}
 journal_u() { journalctl --user -b --since '-10 min' --no-pager 2>/dev/null; }
 
 # ---------------------------------------------------------------- kernel ---
@@ -82,11 +95,16 @@ probe_fail="$(journal_k | grep -E 'probe with driver (ov5693|ov5670) failed' | t
 if [ -n "$connected" ] && [ -z "$probe_fail" ]; then
 	pass "kernel: $connected"
 else
-	if [ -n "$probe_fail" ]; then
+	failed_sensor="$(printf '%s' "$probe_fail" | grep -oE 'ov(5693|5670)' | tail -1 || true)"
+	if [ -n "$probe_fail" ] && [ -n "$failed_sensor" ] && sensor_present "$failed_sensor"; then
+		note "$failed_sensor failed its first probe this boot but has since recovered (node present)"
+	elif [ -n "$probe_fail" ]; then
 		problem "a sensor failed to probe: $(printf '%s' "$probe_fail" | sed 's/.*kernel: //')" \
 			"The IPU3 graph completes all-or-nothing, so one failed sensor hides
-         BOTH cameras. Reboot first; if it keeps happening the camera power
-         rails need checking (docs/board-data-notes.md)."
+         BOTH cameras. Retry without rebooting:
+           sudo systemctl start ipu3-camera-reprobe.service
+         If it keeps happening the camera power rails need checking
+         (docs/board-data-notes.md)."
 	else
 		problem "the kernel did not report connected cameras" \
 			"Check dmesg for int3472/cio2 errors; the board-data patch may be
@@ -187,7 +205,12 @@ else
 	old_fail="$(journalctl -k --no-pager 2>/dev/null \
 		| grep -E 'probe with driver (ov5693|ov5670) failed' | tail -1 || true)"
 
-	if [ -n "$now_fail" ]; then
+	if [ -n "$now_fail" ] && [ -n "$failed_sensor" ] && sensor_present "$failed_sensor"; then
+		problem "cam -l lists $n_cam camera(s)" \
+			"The sensor that failed at boot has since recovered, so this is a
+         libcamera-side problem: check the symlink, IPA directory, module and
+         signature checks above, then re-run ./scripts/repatch-libcamera.sh."
+	elif [ -n "$now_fail" ]; then
 		printf '  cause: %s\n' "$(printf '%s' "$now_fail" | sed 's/.*kernel: //')"
 		problem "cam -l lists $n_cam camera(s): a sensor failed to probe this boot" \
 			"A failed sensor leaves the IPU3 async graph incomplete, so
