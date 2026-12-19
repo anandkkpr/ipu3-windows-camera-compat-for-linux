@@ -201,7 +201,7 @@ silent no-op. Use `restart`, or call the helper directly.
 ### Tuning the front camera
 
 Its brightness and colour live in `libcamera/tuning/ov5670.yaml`:
-`Agc: relativeLuminanceTarget` (default 0.16, shipped 0.22) and
+`Agc: relativeLuminanceTarget` (default 0.16, shipped 0.26) and
 `Awb: redGainBias / greenGainBias / blueGainBias` (1.0 = stock; raise blue or
 lower red to remove a yellow cast). Edit, publish without rebuilding, restart
 the app:

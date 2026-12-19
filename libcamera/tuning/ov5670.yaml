@@ -21,8 +21,9 @@ algorithms:
   - Af:
   - Agc:
       # Brighter than the 0.16 default: the front module is dim in indoor
-      # light. Tune in steps of ~0.01.
-      relativeLuminanceTarget: 0.22
+      # light. Tune in steps of ~0.01; 0.26 is about +20% over the previous
+      # 0.22 setting.
+      relativeLuminanceTarget: 0.26
   - Awb:
       # Starting point for the green/yellow cast: less red, a little more
       # blue. Tune by eye in steps of ~0.05.

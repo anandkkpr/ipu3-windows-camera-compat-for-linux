@@ -330,7 +330,7 @@ exposure and white balance — both readable from
 
 - **Brightness** — `Agc: relativeLuminanceTarget` is the luminance the AGC aims
   for; the libcamera default is `0.16`. Raise it (steps of ~0.01; the shipped
-  file uses `0.22`) to brighten, lower it to protect highlights. If a high
+  file uses `0.26`) to brighten, lower it to protect highlights. If a high
   value no longer helps, exposure/gain are already at their limits for the
   available light — a hardware limit, not a tuning one.
 - **Colour cast** — `Awb: redGainBias / greenGainBias / blueGainBias` multiply
