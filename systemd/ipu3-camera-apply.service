@@ -1,0 +1,17 @@
+# Re-apply the patched libcamera stack at boot, before the display manager,
+# so every user session starts with working cameras even after a libcamera
+# package update replaced the patched files.
+[Unit]
+Description=Ensure the patched libcamera camera stack is installed
+Documentation=https://github.com/anandkkpr/ipu3-windows-camera-compat-for-linux
+After=systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/ipu3-camera-apply --boot
+
+[Install]
+WantedBy=multi-user.target

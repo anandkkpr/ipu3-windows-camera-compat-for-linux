@@ -184,6 +184,38 @@ if [ "$(stat -c %s "$LIB_SO.orig" 2>/dev/null || echo 0)" -gt 10000000 ]; then
 	printf '  sudo rpm -Uvh --replacepkgs libcamera-$(rpm -q --qf %%{VERSION}-%%{RELEASE} libcamera).rpm\n'
 fi
 
+# ---------------------------------------------------------------------------
+# System-wide self-healing: keep the patched artifacts in a root-owned payload
+# and let a boot unit + hourly timer re-apply them. Nothing here depends on a
+# user's home directory, so it works for every admin account on the machine.
+say "Installing the system-wide guard"
+PAYLOAD=/usr/local/lib/ipu3-camera-patch
+sudo install -d -o root -g root -m 0755 "$PAYLOAD" /usr/local/libexec
+sudo install -o root -g root -m 0755 \
+	"$BUILD/src/libcamera/libcamera.so.$VER" "$PAYLOAD/libcamera.so.$VER"
+sudo install -o root -g root -m 0755 \
+	"$BUILD/src/ipa/ipu3/ipa_ipu3.so" "$PAYLOAD/ipa_ipu3.so"
+sudo install -o root -g root -m 0644 \
+	"$TUNING/ov5693.yaml" "$TUNING/ov5670.yaml" "$PAYLOAD/"
+printf 'PROVIDES_VERSION=%s\nIPA_MODULE_DIR=%s\nLIB_NAME=libcamera.so.%s\nIPA_NAME=ipa_ipu3.so\n' \
+	"$VER" "$IPA_DIR" "$VER" | sudo tee "$PAYLOAD/MANIFEST" >/dev/null
+sudo chown root:root "$PAYLOAD/MANIFEST"
+sudo chmod 0644 "$PAYLOAD/MANIFEST"
+
+sudo install -o root -g root -m 0755 \
+	"$REPO/scripts/ipu3-camera-apply.sh" /usr/local/libexec/ipu3-camera-apply
+sudo install -o root -g root -m 0755 \
+	"$REPO/scripts/reprobe-camera-sensor.sh" /usr/local/libexec/ipu3-camera-reprobe
+sudo install -o root -g root -m 0644 \
+	"$REPO/systemd/ipu3-camera-apply.service" \
+	"$REPO/systemd/ipu3-camera-apply.timer" \
+	"$REPO/systemd/ipu3-camera-reprobe.service" /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable ipu3-camera-apply.service >/dev/null
+sudo systemctl enable ipu3-camera-reprobe.service >/dev/null
+sudo systemctl enable --now ipu3-camera-apply.timer >/dev/null
+printf 'installed %s and the boot/hourly re-apply units\n' "$PAYLOAD"
+
 say "Restarting WirePlumber"
 systemctl --user restart wireplumber || true
 

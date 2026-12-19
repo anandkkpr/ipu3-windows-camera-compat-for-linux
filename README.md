@@ -110,8 +110,11 @@ libcamera/tuning/ov5670.yaml          front camera tuning (silences the
 scripts/repatch-libcamera.sh          patches, builds and installs the
                                       libcamera side (first install and
                                       after any libcamera update)
-systemd/ipu3-camera-reprobe.service     boot-time retry of the front-camera
+systemd/ipu3-camera-apply.service      boot-time re-apply of the patched
+systemd/ipu3-camera-apply.timer        stack (+ hourly safety net)
+systemd/ipu3-camera-reprobe.service    boot-time retry of the front-camera
                                       sensor probe (installed by install.sh)
+scripts/ipu3-camera-apply.sh          the system-wide guard itself
 scripts/reprobe-camera-sensor.sh      the retry itself (unbind/rebind ov5670)
 scripts/check-cameras-post-libcamera-patch.sh
                                       read-only diagnostic: kernel modules,
@@ -157,10 +160,37 @@ the camera count and the isolated-worker count, and prints the exact fix for
 whatever fails:
 
 ```bash
-./systemd/ipu3-camera-reprobe.service     boot-time retry of the front-camera
+./systemd/ipu3-camera-apply.service      boot-time re-apply of the patched
+systemd/ipu3-camera-apply.timer        stack (+ hourly safety net)
+systemd/ipu3-camera-reprobe.service    boot-time retry of the front-camera
                                       sensor probe (installed by install.sh)
+scripts/ipu3-camera-apply.sh          the system-wide guard itself
 scripts/reprobe-camera-sensor.sh      the retry itself (unbind/rebind ov5670)
 scripts/check-cameras-post-libcamera-patch.sh          # add --verbose for detail
+```
+
+### Nothing to do after updates — the system heals itself
+
+Once installed, the patched files live in a root-owned payload
+(`/usr/local/lib/ipu3-camera-patch/`) together with a small guard
+(`/usr/local/libexec/ipu3-camera-apply`). Two system units use it:
+
+| Unit | When | What |
+|---|---|---|
+| `ipu3-camera-apply.service` | at boot, **before** the desktop starts | re-installs the patched library, IPA module and tuning if a package update replaced them; repoints the `libcamera.so.0.7` symlink; moves a reinstalled IPA signature aside; retries a failed front-sensor probe |
+| `ipu3-camera-apply.timer` | every hour, and 5 min after boot | same check, so a libcamera update during a session is repaired within the hour |
+
+Both run as root, hold no state in any user's home, and are only active while
+the installed libcamera is the version the patch targets
+(`0.7.2`). If the distribution moves to a newer libcamera the guard logs that
+it is leaving the system files alone, and the patch has to be ported.
+
+Manual use, as any admin:
+
+```bash
+/usr/local/libexec/ipu3-camera-apply --status   # report only
+sudo /usr/local/libexec/ipu3-camera-apply       # ensure now
+sudo systemctl start ipu3-camera-reprobe.service  # retry the front sensor
 ```
 
 ### If the cameras disappear after a reboot
@@ -181,8 +211,11 @@ sudo systemctl start ipu3-camera-reprobe.service
 and to check the whole stack afterwards:
 
 ```bash
-./systemd/ipu3-camera-reprobe.service     boot-time retry of the front-camera
+./systemd/ipu3-camera-apply.service      boot-time re-apply of the patched
+systemd/ipu3-camera-apply.timer        stack (+ hourly safety net)
+systemd/ipu3-camera-reprobe.service    boot-time retry of the front-camera
                                       sensor probe (installed by install.sh)
+scripts/ipu3-camera-apply.sh          the system-wide guard itself
 scripts/reprobe-camera-sensor.sh      the retry itself (unbind/rebind ov5670)
 scripts/check-cameras-post-libcamera-patch.sh
 ```

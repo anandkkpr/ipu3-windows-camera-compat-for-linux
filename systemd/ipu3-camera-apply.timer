@@ -1,0 +1,12 @@
+# Catch libcamera package updates during a session: re-apply the patch within
+# the hour instead of waiting for the next reboot.
+[Unit]
+Description=Periodically ensure the patched libcamera camera stack is installed
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

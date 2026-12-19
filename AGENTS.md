@@ -112,6 +112,13 @@ IPU3-based 2-in-1 laptop running Fedora:
   after install/update: kernel modules and sensor probes, loaded library
   and its IPA path, module signature state, tuning values, camera count,
   isolated workers, coredumps; prints targeted next steps. Needs no root.
+- `scripts/ipu3-camera-apply.sh` — system-wide guard: the patched artifacts
+  live in `/usr/local/lib/ipu3-camera-patch/` (payload + MANIFEST) and this
+  script re-applies them when they differ. Installed by
+  `repatch-libcamera.sh`, run by `ipu3-camera-apply.service` (boot, before
+  the display manager) and `ipu3-camera-apply.timer` (hourly). It is
+  version-guarded: if the installed libcamera is not the targeted release it
+  leaves the system files alone and says so.
 - `systemd/ipu3-camera-reprobe.service` + `scripts/reprobe-camera-sensor.sh`
   — boot-time recovery for the intermittent `ov5670` probe failure (-EIO):
   the IPU3 graph is all-or-nothing, so one failed sensor hides **both**
