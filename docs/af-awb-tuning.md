@@ -321,6 +321,34 @@ runs in a separate process with the same interface (and see the section
 above for why the patch also hardens the first-frame race that this
 causes). Revert any time by copying the `.orig` file back.
 
+## Tuning the front camera (brightness and colour)
+
+The front camera has no focus motor, so its tuning file is only about
+exposure and white balance — both readable from
+`libcamera/tuning/ov5670.yaml` (installed as
+`/usr/share/libcamera/ipa/ipu3/ov5670.yaml`):
+
+- **Brightness** — `Agc: relativeLuminanceTarget` is the luminance the AGC aims
+  for; the libcamera default is `0.16`. Raise it (steps of ~0.01; the shipped
+  file uses `0.22`) to brighten, lower it to protect highlights. If a high
+  value no longer helps, exposure/gain are already at their limits for the
+  available light — a hardware limit, not a tuning one.
+- **Colour cast** — `Awb: redGainBias / greenGainBias / blueGainBias` multiply
+  the grey-world gains (`1.0` = stock). A yellow/green cast means too much
+  red+green for the blue present: raise `blueGainBias` or lower
+  `redGainBias`, in steps of ~0.05.
+
+Iterate without rebuilding — edit the repository YAML, then publish it (this
+copies it into the system payload as well, so the hourly guard will not revert
+your change):
+
+```
+sudo /usr/local/libexec/ipu3-camera-apply --publish-tuning \
+     ~/www/ipu3-windows-camera-compat-for-linux/libcamera/tuning
+```
+
+Restart the camera application to pick the values up.
+
 ## Calibrating white balance
 
 Open the rear camera in `qcam` and look at something white:

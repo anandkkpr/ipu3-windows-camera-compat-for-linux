@@ -10,6 +10,9 @@
 #   /usr/local/libexec/ipu3-camera-apply --boot    # ensure, then retry a
 #                                                  # front-camera sensor probe
 #   /usr/local/libexec/ipu3-camera-apply --status  # report only, change nothing
+#   /usr/local/libexec/ipu3-camera-apply --publish-tuning DIR
+#                                                  # install the YAMLs from DIR
+#                                                  # (payload + live), no rebuild
 #
 # Payload: /usr/local/lib/ipu3-camera-patch/ (artifacts + MANIFEST)
 # Installed by repatch-libcamera.sh; run by ipu3-camera-apply.service at boot
@@ -20,6 +23,7 @@
 set -uo pipefail
 
 PAYLOAD="/usr/local/lib/ipu3-camera-patch"
+TUNING_DIR_LIVE="/usr/share/libcamera/ipa/ipu3"
 MANIFEST="$PAYLOAD/MANIFEST"
 REPROBE="/usr/local/libexec/ipu3-camera-reprobe"
 
@@ -27,6 +31,7 @@ MODE="ensure"
 case "${1:-}" in
 	--boot) MODE="boot" ;;
 	--status) MODE="status" ;;
+	--publish-tuning) MODE="publish" ;;
 	"") ;;
 	*) printf 'unknown argument: %s\n' "$1" >&2; exit 2 ;;
 esac
@@ -35,6 +40,22 @@ log() { printf '%s\n' "$*"; logger -t ipu3-camera-apply -- "$*" 2>/dev/null || t
 fail() { log "ERROR: $*"; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || fail "must run as root"
+
+# Publishing tuning files is how you iterate by eye: it copies the YAMLs into
+# the payload *and* the live directory, without a rebuild.
+if [ "$MODE" = "publish" ]; then
+	SRC_DIR="${2:-}"
+	[ -d "$SRC_DIR" ] || fail "usage: $0 --publish-tuning /path/to/libcamera/tuning"
+	install -d -o root -g root -m 0755 "$PAYLOAD" "$TUNING_DIR_LIVE"
+	for yaml in ov5693.yaml ov5670.yaml; do
+		[ -f "$SRC_DIR/$yaml" ] || continue
+		install -o root -g root -m 0644 "$SRC_DIR/$yaml" "$PAYLOAD/$yaml"
+		install -o root -g root -m 0644 "$SRC_DIR/$yaml" "$TUNING_DIR_LIVE/$yaml"
+		log "published $yaml"
+	done
+	log "tuning published; restart the camera application to pick it up"
+	exit 0
+fi
 [ -f "$MANIFEST" ] || fail "payload manifest missing: $MANIFEST"
 
 # shellcheck disable=SC1090

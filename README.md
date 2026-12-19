@@ -198,6 +198,18 @@ Note: the apply unit is `Type=oneshot` with `RemainAfterExit=yes`, so it stays
 in state "active (exited)" after its first run and `systemctl start` on it is a
 silent no-op. Use `restart`, or call the helper directly.
 
+### Tuning the front camera
+
+Its brightness and colour live in `libcamera/tuning/ov5670.yaml`:
+`Agc: relativeLuminanceTarget` (default 0.16, shipped 0.22) and
+`Awb: redGainBias / greenGainBias / blueGainBias` (1.0 = stock; raise blue or
+lower red to remove a yellow cast). Edit, publish without rebuilding, restart
+the app:
+
+```bash
+sudo /usr/local/libexec/ipu3-camera-apply --publish-tuning ~/www/ipu3-windows-camera-compat-for-linux/libcamera/tuning
+```
+
 ### If the cameras disappear after a reboot
 
 Both cameras can vanish even though nothing was updated: the front sensor
