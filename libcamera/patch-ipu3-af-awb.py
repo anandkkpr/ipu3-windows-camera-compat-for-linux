@@ -153,6 +153,9 @@ private:
 	uint32_t lockSettleCounter_;
 	/* Running average of the grid difference, i.e. the noise floor. */
 	double sceneDiffAvg_;
+	/* Fixed number of fine samples (0 = sweep at fineSearchStep). */
+	uint32_t fineSweepSamples_;
+	uint32_t fineStepEffective_;
 	/* Re-sweeps allowed per stream, and the gap between them. */
 	uint32_t maxRescans_;
 	uint32_t rescansDone_;
@@ -282,7 +285,8 @@ Af::Af()
 	  fineRange_(kFineRange), focusHold_(false),
 	  startupSkipFrames_(10), settleFrames_(2), maxCoarseStep_(kMaxFocusSteps),
 	  refocusFrames_(10), outOfFocusCounter_(0), sceneChangeThreshold_(0.10),
-	  lockSettleCounter_(0), sceneDiffAvg_(0.0), maxRescans_(2), rescansDone_(0),
+	  lockSettleCounter_(0), sceneDiffAvg_(0.0), fineSweepSamples_(0),
+	  fineStepEffective_(kFineSearchStep), maxRescans_(2), rescansDone_(0),
 	  cooldownFrames_(30), cooldownCounter_(0), startupSkipCounter_(0)
 {
 }
@@ -310,6 +314,7 @@ int Af::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
 	maxCoarseStep_ = tuningData["maxCoarsePosition"].get<uint32_t>(kMaxFocusSteps);
 	refocusFrames_ = tuningData["refocusFrames"].get<uint32_t>(10);
 	sceneChangeThreshold_ = tuningData["sceneChangeThreshold"].get<double>(0.10);
+	fineSweepSamples_ = tuningData["fineSweepSamples"].get<uint32_t>(0);
 	maxRescans_ = tuningData["maxRescans"].get<uint32_t>(2);
 	cooldownFrames_ = tuningData["refocusCooldownFrames"].get<uint32_t>(30);
 
@@ -329,6 +334,7 @@ int Af::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
 		<< ", settleFrames " << settleFrames_
 		<< ", refocusFrames " << refocusFrames_
 		<< ", sceneChangeThreshold " << sceneChangeThreshold_
+		<< ", fineSweepSamples " << fineSweepSamples_
 		<< ", maxRescans " << maxRescans_
 		<< ", refocusCooldownFrames " << cooldownFrames_;
 
@@ -475,11 +481,27 @@ void Af::afCoarseScan(IPAContext &context)
 	if (focus_ >= maxCoarseStep_) {
 		/* Coarse sweep done: jump to the best position and refine. */
 		coarseCompleted_ = true;
-		focus_ = bestFocus_ - static_cast<uint32_t>(bestFocus_ * fineRange_);
+
+		const uint32_t window = static_cast<uint32_t>(bestFocus_ * fineRange_);
+
+		if (fineSweepSamples_ >= 2) {
+			/*
+			 * Sample a fixed number of positions straddling the
+			 * coarse maximum instead of walking the whole window
+			 * one step at a time. Two samples mean two lens
+			 * moves: fastest, at the cost of resolution.
+			 */
+			fineStepEffective_ = std::max(1U, (2 * window) / (fineSweepSamples_ - 1));
+			focus_ = bestFocus_ > window / 2 ? bestFocus_ - window / 2 : 0;
+			maxStep_ = std::clamp(bestFocus_ + window / 2, 0U, kMaxFocusSteps);
+		} else {
+			fineStepEffective_ = fineSearchStep_;
+			focus_ = bestFocus_ > window ? bestFocus_ - window : 0;
+			maxStep_ = std::clamp(bestFocus_ + window, 0U, kMaxFocusSteps);
+		}
+
 		context.activeState.af.focus = focus_;
 		context.activeState.af.maxVariance = 0;
-		maxStep_ = std::clamp(focus_ + static_cast<uint32_t>(focus_ * fineRange_),
-				      0U, kMaxFocusSteps);
 		previousVariance_ = 0;
 		afSettleReset();
 		return;
@@ -518,7 +540,7 @@ void Af::afFineScan(IPAContext &context)
 		return;
 	}
 
-	focus_ = std::min(focus_ + fineSearchStep_, maxStep_);
+	focus_ = std::min(focus_ + fineStepEffective_, maxStep_);
 	context.activeState.af.focus = focus_;
 	afSettleReset();
 }

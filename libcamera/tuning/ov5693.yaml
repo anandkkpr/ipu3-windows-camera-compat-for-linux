@@ -35,6 +35,9 @@ algorithms:
                              # focus travel into the first 80 DAC codes
                              # and repeats it beyond (measured)
       fineSearchStep: 1      # lens steps per fine sweep sample
+      fineSweepSamples: 2    # TEMP: sample only 2 positions around the coarse
+                             # peak (0 = walk the whole fine window, sharper
+                             # but ~5 extra lens moves)
       fineRange: 0.05        # fine sweep half-width, fraction of the range
       startupSkipFrames: 45  # frames skipped after a (re)start, so the AGC
                              # has converged before the first sample

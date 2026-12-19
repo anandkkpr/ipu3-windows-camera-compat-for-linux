@@ -239,6 +239,11 @@ must have elapsed since the last sweep, and `maxRescans` (2) caps how
 often a stream may re-sweep at all — without those limits a normal pan
 re-triggered a full sweep several times in a row.
 
+`fineSweepSamples` can cap the fine pass to a fixed number of lens moves:
+0 walks the whole window (sharpest), 2 samples only the two positions
+straddling the coarse peak — about 3 fewer moves, at some sharpness cost.
+The shipped tuning file currently uses 2 as an experiment.
+
 Result on hardware: full sweep, then lock at a visually sharp position;
 ~7.5 s to first lock (2 s AGC settle + ~4 s coarse + ~1.5 s fine), after
 which the lens stays still. A per-frame debug log (`IPU3Af:DEBUG`) prints

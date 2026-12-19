@@ -310,6 +310,11 @@ Verified: sweep → lock at frame ~139–147 (≈4.8 s), final gradient
       re-armed it. Added `maxRescans` (2 per stream),
       `refocusCooldownFrames` (30) and capped the adaptive trigger at
       4x the floor. Static run: 0 spurious re-sweeps.
+- [x] P1.11 TEMP: cap the fine pass to 2 samples (`fineSweepSamples: 2`)
+      so the lens makes ~2 moves after the coarse sweep instead of ~5.
+      Measured: fine positions [67, 69], lock at frame ~143, gradient
+      8.73 vs 8.79 best in run 1; 7.83 vs 8.73 in run 2. Owner may ask
+      to revert (set `fineSweepSamples: 0`) if it looks too soft.
 - [ ] P1.10 Investigate the 80-code period at driver level (register
       protocol): the datasheet range cannot be trusted until explained.
 
