@@ -357,6 +357,10 @@ cast is normal for any camera.
   git-ignored: `scripts/generate-upstream-patch.sh` writes the upstream
   patch there. The libcamera compile itself happens in
   `$LIBCAMERA_SRC/build`, next to the sources it belongs to.
+- `scripts/check-cameras-post-libcamera-patch.sh` is a read-only diagnostic
+  for exactly this situation: it reports the loaded library and its IPA
+  path, the module's signature state, the tuning values, the camera count,
+  isolated workers and coredumps, and prints the fix for whatever fails.
 - The script repairs the `libcamera.so.0.7` soname symlink if an update left
   it pointing at a stale file (that shows up as "no cameras" while the
   library itself looks fine), and it only creates `.orig` backups once, so a

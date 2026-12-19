@@ -109,6 +109,10 @@ IPU3-based 2-in-1 laptop running Fedora:
   kernel-modules only. It resolves symlinks and locates the repository
   itself, so it can be run from anywhere (e.g. linked into `~/.local/bin`);
   `IPU3_CAMERA_REPO` overrides the lookup.
+- `scripts/check-cameras-post-libcamera-patch.sh` — read-only diagnostic
+  after install/update: kernel modules and sensor probes, loaded library
+  and its IPA path, module signature state, tuning values, camera count,
+  isolated workers, coredumps; prints targeted next steps. Needs no root.
 - `build/` — git-ignored scratch for anything a script in this repository
   produces (`scripts/generate-upstream-patch.sh` writes its patch there).
   The libcamera compile happens in `$LIBCAMERA_SRC/build`, beside its

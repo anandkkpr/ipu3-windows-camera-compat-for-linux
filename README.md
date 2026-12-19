@@ -110,6 +110,12 @@ libcamera/tuning/ov5670.yaml          front camera tuning (silences the
 scripts/repatch-libcamera.sh          patches, builds and installs the
                                       libcamera side (first install and
                                       after any libcamera update)
+scripts/check-cameras-post-libcamera-patch.sh
+                                      read-only diagnostic: kernel modules,
+                                      sensor probes, installed library and
+                                      IPA module, tuning, camera count,
+                                      isolated workers, coredumps — with
+                                      next steps for anything wrong
 
 docs/board-data-notes.md      measured PMIC/rail/GPIO wiring
 docs/root-cause-ad5823.md     the "no cameras" v4l2-async investigation
@@ -138,6 +144,15 @@ rebuilds, installs both files as root (keeping `.orig` backups), moves the
 package's IPA signature aside so the unsigned module loads in-process,
 installs the tuning files and verifies that both cameras come back with
 **no** isolated IPA worker. `--build-only` stops after the build.
+
+If the cameras misbehave after an update, run the read-only diagnostic —
+it checks the kernel side, the installed library and IPA module, the tuning,
+the camera count and the isolated-worker count, and prints the exact fix for
+whatever fails:
+
+```bash
+./scripts/check-cameras-post-libcamera-patch.sh          # add --verbose for detail
+```
 
 The script expects a libcamera v0.7.2 source tree at `~/www/libcamera`
 (override with `LIBCAMERA_SRC=/path/to/libcamera`). If the distribution
