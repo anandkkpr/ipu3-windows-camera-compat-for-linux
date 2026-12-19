@@ -188,10 +188,15 @@ it is leaving the system files alone, and the patch has to be ported.
 Manual use, as any admin:
 
 ```bash
-/usr/local/libexec/ipu3-camera-apply --status   # report only
+/usr/local/libexec/ipu3-camera-apply --status   # report only, changes nothing
 sudo /usr/local/libexec/ipu3-camera-apply       # ensure now
+sudo systemctl restart ipu3-camera-apply.service  # same, via systemd
 sudo systemctl start ipu3-camera-reprobe.service  # retry the front sensor
 ```
+
+Note: the apply unit is `Type=oneshot` with `RemainAfterExit=yes`, so it stays
+in state "active (exited)" after its first run and `systemctl start` on it is a
+silent no-op. Use `restart`, or call the helper directly.
 
 ### If the cameras disappear after a reboot
 

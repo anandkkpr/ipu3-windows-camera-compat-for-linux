@@ -118,7 +118,9 @@ IPU3-based 2-in-1 laptop running Fedora:
   `repatch-libcamera.sh`, run by `ipu3-camera-apply.service` (boot, before
   the display manager) and `ipu3-camera-apply.timer` (hourly). It is
   version-guarded: if the installed libcamera is not the targeted release it
-  leaves the system files alone and says so.
+  leaves the system files alone and says so. The unit is `Type=oneshot` with
+  `RemainAfterExit=yes`, so re-running it needs `systemctl restart` (a plain
+  `start` is a no-op once it has run) or invoking the helper directly.
 - `systemd/ipu3-camera-reprobe.service` + `scripts/reprobe-camera-sensor.sh`
   — boot-time recovery for the intermittent `ov5670` probe failure (-EIO):
   the IPU3 graph is all-or-nothing, so one failed sensor hides **both**
