@@ -4,7 +4,7 @@
 #
 # Usage: scripts/generate-upstream-patch.sh [kernel-tag]  (default: tag
 # matching the running kernel, e.g. v7.3.9; falls back to torvalds vX.Y)
-# Writes: 0001-...-Miix-700.patch in the current directory.
+# Writes: build/0001-...-Miix-700.patch (git-ignored scratch directory).
 #
 # The patch is generated from a byte-exact pristine fetch (not from any
 # locally modified copy), so the diff is clean and applies with `git am`.
@@ -29,7 +29,8 @@ fi
 cp "$WORK/orig.c" "$WORK/tps68470_board_data.c"
 ( cd "$WORK" && python3 "$REPO/patch/patch-board-data.py" )
 
-OUT="0001-platform-x86-int3472-Add-TPS68470-board-data-for-Lenovo-Miix-700.patch"
+mkdir -p "$REPO/build"
+OUT="$REPO/build/0001-platform-x86-int3472-Add-TPS68470-board-data-for-Lenovo-Miix-700.patch"
 {
 	cat <<'HDR'
 From: TODO-YOUR-NAME <you@example.com>

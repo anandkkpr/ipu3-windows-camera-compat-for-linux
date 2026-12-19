@@ -107,8 +107,9 @@ libcamera/tuning/ov5693.yaml          rear camera tuning (focus hold +
                                       WB bias knobs)
 libcamera/tuning/ov5670.yaml          front camera tuning (silences the
                                       fallback warning)
-scripts/repatch-libcamera.sh          re-applies the libcamera patch after
-                                      a libcamera package update
+scripts/repatch-libcamera.sh          patches, builds and installs the
+                                      libcamera side (first install and
+                                      after any libcamera update)
 
 docs/board-data-notes.md      measured PMIC/rail/GPIO wiring
 docs/root-cause-ad5823.md     the "no cameras" v4l2-async investigation
@@ -126,7 +127,13 @@ every libcamera update, re-apply this repository's patch:
 ./scripts/repatch-libcamera.sh
 ```
 
-It restores the configured libcamera source tree, re-applies the patch,
+The tuning files live in
+`/usr/share/libcamera/ipa/ipu3/{ov5693,ov5670}.yaml` (the repository copies
+are in `libcamera/tuning/`); this script installs them and keeps the previous
+file as `<name>.yaml.orig`. `scripts/install.sh` only handles the kernel
+modules and never touches the libcamera files.
+
+The script restores the configured libcamera source tree, re-applies the patch,
 rebuilds, installs both files as root (keeping `.orig` backups), moves the
 package's IPA signature aside so the unsigned module loads in-process,
 installs the tuning files and verifies that both cameras come back with

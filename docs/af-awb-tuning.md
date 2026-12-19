@@ -292,7 +292,10 @@ ninja -C libcamera/build src/libcamera/libcamera.so.0.7.2 \
       src/ipa/ipu3/ipa_ipu3.so
 ```
 
-Then swap in the new IPA module and install the tuning files:
+The tuning files are read from `/usr/share/libcamera/ipa/ipu3/`; the
+repository copies live in `libcamera/tuning/` and
+`scripts/repatch-libcamera.sh` installs them (the kernel-side
+`scripts/install.sh` does not touch them). Doing it by hand:
 
 ```
 find /usr/lib64 -name 'ipa_ipu3.so'                     # locate it once
@@ -346,6 +349,10 @@ cast is normal for any camera.
   unsigned module with a signature file next to it is isolated, which
   brings the renegotiation crash back), installs the tuning files and
   verifies both cameras with no isolated worker.
+- Script outputs belong in the repository's `build/` directory, which is
+  git-ignored: `scripts/generate-upstream-patch.sh` writes the upstream
+  patch there. The libcamera compile itself happens in
+  `$LIBCAMERA_SRC/build`, next to the sources it belongs to.
 - The script targets a v0.7.2 source tree. If the distribution moves to a
   newer libcamera, clone that tag, set `LIBCAMERA_VERSION`, and expect
   the patcher to refuse if the sources no longer match — it verifies

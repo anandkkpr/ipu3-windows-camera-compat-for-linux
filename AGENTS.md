@@ -102,8 +102,15 @@ IPU3-based 2-in-1 laptop running Fedora:
 - `docs/af-awb-tuning.md` — the deep technical write-up (root-cause
   analysis, tuning methodology, failed-experiment history). The README
   is the layperson-friendly summary; keep it that way.
-- `scripts/repatch-libcamera.sh` — re-applies the libcamera patch after a
-  package update (patch, reconfigure, build, install, verify).
+- `scripts/repatch-libcamera.sh` — patches, builds and installs the
+  libcamera side (first install and after any libcamera update): patch,
+  reconfigure, build, install library + IPA module + tuning YAMLs, verify.
+  It is the only installer for the tuning files; `scripts/install.sh` is
+  kernel-modules only.
+- `build/` — git-ignored scratch for anything a script in this repository
+  produces (`scripts/generate-upstream-patch.sh` writes its patch there).
+  The libcamera compile happens in `$LIBCAMERA_SRC/build`, beside its
+  sources.
 - The patcher applies to the **separate libcamera source tree** at
   `~/www/libcamera` (git, tag v0.7.2) with a meson `build/` directory
   inside it. This repo only carries the patcher, tuning files and docs.

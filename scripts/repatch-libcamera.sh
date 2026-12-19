@@ -29,7 +29,9 @@ TUNING="$REPO/libcamera/tuning"
 LIB_SO="/usr/lib64/libcamera.so.$VER"
 IPA_DIR="/usr/lib64/libcamera/ipa"
 IPA_SO="$IPA_DIR/ipa_ipu3.so"
-TUNING_DIR="/usr/share/libcamera/ipa/ipu3"
+TUNING_DIR="/usr/share/libcamera/ipa/ipu3"   # where the running IPA reads them
+# The compile itself happens inside the libcamera tree (LIBCAMERA_SRC/build);
+# anything this repository would produce locally belongs in ./build (ignored).
 
 BUILD_ONLY=0
 
@@ -116,6 +118,7 @@ if [ -e "$IPA_SO.sign" ]; then
 	sudo mv "$IPA_SO.sign" "$IPA_SO.sign.dist-off"
 fi
 
+# install the tuning files the running IPA will pick up
 for yaml in ov5693.yaml ov5670.yaml; do
 	[ -f "$TUNING/$yaml" ] || continue
 	if [ -f "$TUNING_DIR/$yaml" ]; then
