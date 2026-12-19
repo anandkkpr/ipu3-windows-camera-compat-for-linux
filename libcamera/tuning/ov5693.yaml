@@ -1,12 +1,13 @@
 # IPU3 tuning file for the rear OV5693 camera module
 # (Lenovo Miix 700 and similar IPU3 devices with an OV5693 + AF lens).
 #
-# The stock IPU3 Af algorithm has no tunables: after focusing, it re-runs a
-# full focus scan whenever the scene variance changes by more than 50%,
-# which makes the lens motor click and hunt all the time. With focusHold:
-# false and maxChange: 0.85 the camera focuses once at stream start and
-# rescans only on a large scene change; with focusHold: true it keeps the
-# lens completely still after the initial scan.
+# The stock IPU3 Af algorithm has no tunables: it hill-climbs the lens from
+# position 0, accepts a drop of only 10% as "still climbing", and therefore
+# locks on the first noisy sample - with the lens parked at the macro end.
+# This tuning file drives the patched algorithm, which instead sweeps the
+# whole range, keeps the position with the best brightness-normalised
+# contrast, refines around it, and (with focusHold: true) then holds the
+# lens still - no constant clicking.
 #
 # The Awb gain biases multiply the grey-world white balance gains. If
 # whites look yellow, raise blueGainBias a little (and/or lower
@@ -15,20 +16,27 @@
 version: 1
 algorithms:
   - Af:
-      # Rescan AF: focus once at stream start, then rescan only when the
-      # scene variance changes by more than maxChange. This keeps the
-      # lens quiet while still recovering from a mislocked focus. Set
-      # focusHold: true for strictly one-shot focus instead.
-      focusHold: false
-      # The rest keep the stock scan behaviour; they are listed so they
-      # can be tuned later without a rebuild.
-      maxChange: 0.85        # variance ratio that triggers a rescan (0..1)
-      ignoreFrames: 10      # frames to skip after a lens move
-      coarseSearchStep: 30  # lens steps per coarse scan iteration
-      fineSearchStep: 1     # lens steps per fine scan iteration
-      fineRange: 0.05       # fine scan range as a fraction of the range
-      startupSkipFrames: 15 # frames to skip after a stream (re)start, so
-                            # the scan waits for the exposure to settle
+      # One-shot AF: sweep the lens once at stream start, then hold it.
+      focusHold: true
+      # Full-range coarse sweep: the algorithm visits every position and
+      # keeps the one with the best (brightness-normalised) contrast,
+      # then refines around it. maxChange only matters when
+      # focusHold is false.
+      maxChange: 0.40        # normalised contrast change that triggers
+                             # a re-sweep while holding (0..1)
+      ignoreFrames: 10       # frames skipped after an out-of-focus reset
+      coarseSearchStep: 4    # lens steps per coarse sweep sample
+      maxCoarsePosition: 80  # end of the sweep; this VCM maps the whole
+                             # focus travel into the first 80 DAC codes
+                             # and repeats it beyond (measured)
+      fineSearchStep: 1      # lens steps per fine sweep sample
+      fineRange: 0.05        # fine sweep half-width, fraction of the range
+      startupSkipFrames: 45  # frames skipped after a (re)start, so the AGC
+                             # has converged before the first sample
+      settleFrames: 3        # frames skipped after every lens move, so each
+                             # sample is taken with the lens at rest
+      refocusFrames: 10      # consecutive out-of-focus frames required to
+                             # re-sweep while holding (noise rejection)
   - Agc:
   - Awb:
       # Grey-world gain multipliers, tune by eye.

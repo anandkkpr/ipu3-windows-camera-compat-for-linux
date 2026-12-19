@@ -62,9 +62,11 @@ sources to implement it:
   multipliers applied to the grey-world gains, so a colour cast can be
   corrected by editing the YAML file alone.
 
-The patcher is anchor-based: it verifies all 25 expected code locations
-against the v0.7.2 sources and refuses to touch anything if they do not
-match. Originals are kept as `<file>.orig`; `--restore` undoes the patch.
+The patcher ships the complete patched files for the five sources it
+touches, and verifies every input against the SHA-256 of the pristine
+v0.7.2 file before writing anything — a different libcamera release is
+rejected instead of being patched blindly. Originals are kept as
+`<file>.orig`; `--restore` undoes the patch.
 
 `tuning/ov5693.yaml` (rear camera) enables `focusHold` and ships neutral
 AWB biases for by-eye calibration. `tuning/ov5670.yaml` (front camera) is
@@ -172,6 +174,79 @@ the README documents testing via `LD_LIBRARY_PATH` (including the
 `libcamera/base` directory, so the test does not mix the hand-built
 `libcamera.so` with the distro's `libcamera-base.so`) before
 swapping either file.
+
+## The focus lock at the macro end (v6)
+
+With the v3 patch in place the rear camera could still lock visibly
+blurry and then hold that lock forever (`focusHold: true`), or, with
+`focusHold: false`, keep re-scanning until it happened to land on a good
+position. Frame-by-frame logging of the coarse scan showed why:
+
+```
+frame 15-25  focus   0  variance   4 900   (both on a sharp image)
+frame 26     focus  30  variance   5 143
+frame 27     focus  60  variance   2 917   -> "variance dropped, peak was 30"
+frame 28     focus  29  variance 769 016
+frame 30+    focus  29  stable=1, held forever
+```
+
+Three separate defects, all in the stock algorithm:
+
+1. **It can never stay at the position it starts from.** The scan begins
+   at lens position 0, and `afScan()` always steps upward at least once
+   before it can declare a peak, so a scene that is sharpest at 0 is
+   guaranteed to be left behind.
+2. **The peak test is relative.** `afScan()` accepts a drop of up to
+   `-(maxVariance * 0.1)` as "still climbing". With a small
+   `maxVariance`, that 10% is noise, so one bad frame decides the whole
+   scan. Measured on this lens, a 5%-worse position was accepted, and
+   two steps later the scan "found" its peak.
+3. **It scans before the exposure has converged.** The scan started
+   ~0.5 s into the stream (`startupSkipFrames: 15`) while the AGC was
+   still ramping; the statistics of those frames were near-black
+   (variance ~4 900 instead of ~14 000).
+
+The v6 patch replaces the hill-climb with a search that is insensitive to
+all three:
+
+- the coarse pass **sweeps the whole 0..1023 range** and keeps the
+  position with the largest contrast, so the start position competes
+  normally;
+- the fine pass sweeps a window of +/-`fineRange` around that maximum and
+  again keeps the largest;
+- a new tunable **`settleFrames`** (default 2; shipped as 3) frames are
+  skipped after every lens move, so each sample is taken with the lens at
+  rest;
+- `startupSkipFrames` is raised to 60 (2 s) so the AGC has converged
+  before the first sample;
+- the contrast metric is now the **coefficient of variation**
+  (variance / mean brightness squared), so exposure changes cannot
+  masquerade as focus changes.
+
+Result on hardware: full sweep, then lock at a visually sharp position;
+~7.5 s to first lock (2 s AGC settle + ~4 s coarse + ~1.5 s fine), after
+which the lens stays still. A per-frame debug log (`IPU3Af:DEBUG`) prints
+`frame N focus P variance V stable S coarse C fine F`.
+
+While validating this, two apparent "periodic" anomalies turned out to be
+measurement artefacts rather than hardware faults, and are worth
+remembering:
+
+- with too few settle frames, samples alias against the frame cadence, so
+  the same lens position reports wildly different contrast values;
+- the lens has **stiction**: a small DAC change does not move it at all,
+  then it jumps to the next stable position. Consecutive 10-code
+  positions therefore alternate between in and out of focus. This is why
+  a fine step of 1 is meaningless here and 5 is used instead (fewer,
+  larger moves also mean less wear on the coil).
+
+The AD5823 itself was exonerated by reading its registers while the
+camera streams (`i2cget -y -f 2 0x0c r`): MODE (0x02) = 0x00 (direct DAC
+mode), VCM_MOVE_TIME (0x03) = 0x80, and the DAC registers (0x04/0x05)
+track the AF position normally. One real (if benign) driver wart: the
+chip is only powered while streaming, so the focus write issued around a
+(re)configuration NAKs with `-121` and is lost; the driver has no retry,
+but the next write lands.
 
 ## Build and install (Fedora)
 
