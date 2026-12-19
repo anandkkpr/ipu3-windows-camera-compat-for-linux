@@ -5,7 +5,14 @@ command output proves the step worked. Read this first when resuming.
 
 Rules: one command at a time, fish syntax, owner runs `sudo` commands.
 
-Last updated: step 1 (restore/settle rear-camera tuning) started.
+"Last updated: v1.0 tagged and installed — feature complete.
+
+## v1.0 (feature complete)
+
+Everything below is done and verified on hardware. Final measured
+behaviour: 7 lens moves per focus pass (5 coarse + 2 fine), lock in
+~2.5 s, no duplicate sweeps per application start, at most 2 motion
+re-sweeps per stream, in-process IPA with no coredumps.
 
 ---
 
@@ -250,10 +257,10 @@ Ordered tasks:
 - [x] P1.5 Docs: fix `LIBCAMERA_IPA_MODULE_PATH` (not `LIBCAMERA_IPA_PATH`),
       log category `IPU3Af` (not `Af`), document the ~7.5 s first lock and
       the stiction/settle rationale in `docs/af-awb-tuning.md`.
-- [ ] P1.6 Retest in-process (v5 `libcamera.so` in test mode): both cameras
+- [x] P1.6 Retest in-process (v5 `libcamera.so` in test mode): both cameras
       register, 0 `Starting worker`, AF locks sharp, no coredumps across
       app open/close/renegotiate.
-- [ ] P1.7 Only then: permanent install with `.orig` backups + final
+- [x] P1.7 Only then: permanent install with `.orig` backups + final
       journal/coredump verification.
 
 

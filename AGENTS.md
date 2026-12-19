@@ -107,26 +107,35 @@ IPU3-based 2-in-1 laptop running Fedora:
   `~/www/libcamera` (git, tag v0.7.2) with a meson `build/` directory
   inside it. This repo only carries the patcher, tuning files and docs.
 
-## Current state (as of December 2026)
+## Current state — v1.0 (feature complete, December 2026)
 
-- System `libcamera.so` on the target machine: **stock** (unpatched).
-- System IPA module (`/usr/lib64/libcamera/ipa/ipa_ipu3.so`): a locally
-  built, unsigned module, byte-identical to the build in `~/www/libcamera`
-  (isolated, because the system `libcamera.so` is stock).
-- System tuning (`/usr/share/libcamera/ipa/ipu3/ov5693.yaml`): has
-  `focusHold: true` (backed up as `.orig`) but still the *old* parameter
-  set (`startupSkipFrames: 15`, `fineSearchStep: 1`, no `settleFrames`);
-  it needs replacing with `libcamera/tuning/ov5693.yaml`.
-- **v6 (AF sweep) is validated** on hardware and now lives in the
-  patcher: the stock hill-climb is replaced by a full-range coarse sweep
-  plus a fine sweep, both keeping the global contrast maximum, with
-  `settleFrames` between lens moves and a brightness-normalised contrast
-  metric. See `docs/af-awb-tuning.md` ("The focus lock at the macro
-  end") and `WIP.md`.
-- v5 (in-process crash fix) is **validated but not shipped**: zero
-  coredumps in-process, but the observed "constant rescanning" was the
-  AF hill-climb defect above, not the in-process timing. The v6 sweep
-  addresses the underlying behaviour.
+Shipped and verified on hardware. `docs/af-awb-tuning.md` has the full
+story; the short version:
+
+- AF: the stock hill-climb is replaced by a short sweep of the *real*
+  lens range (`maxCoarsePosition: 80` — this module maps the whole travel
+  into the first 80 DAC codes and repeats beyond that), five coarse
+  samples plus two fine samples, brightness-normalised contrast, settle
+  frames between moves, lock kept across stream renegotiation, and at
+  most `maxRescans: 2` motion-triggered re-sweeps per stream.
+- Measured: 7 lens moves per pass, lock in ~2.5 s, sharpness 8.1-8.2 of
+  ~8.3 best available from the same sweep.
+- AWB: first-frame `awb_en` assert hardened, per-channel gain biases.
+- libcamera: unsigned modules built from this tree load in-process
+  (`IPAManager::isSignatureValid()`), so the isolated-IPA reentrancy
+  crash class (SIGSEGV in `V4L2BufferCache` on stream renegotiation) is
+  unreachable.
+
+Installed tuning (`libcamera/tuning/ov5693.yaml`):
+
+```
+focusHold: true    maxChange: 0.40        ignoreFrames: 10
+coarseSearchStep: 20   maxCoarsePosition: 80
+fineSearchStep: 1      fineRange: 0.05     fineSweepSamples: 2
+startupSkipFrames: 45  settleFrames: 3
+refocusFrames: 10      maxRescans: 2       refocusCooldownFrames: 30
+sceneChangeThreshold: 0.10
+```
 
 ### Facts learned the hard way (v0.7.2 specifics)
 
@@ -147,15 +156,16 @@ IPU3-based 2-in-1 laptop running Fedora:
   jumps. That is why tiny `fineSearchStep` values are pointless and why
   `settleFrames` must give the lens time to come to rest.
 
-## Remaining work, in order
+## Remaining work
 
-1. P1.3 finish: install `libcamera/tuning/ov5693.yaml` (new values) to
-   `/usr/share/libcamera/ipa/ipu3/`, keeping the `.orig` backup.
-2. P1.6 test mode: built `libcamera.so` + module + new tuning, verify
-   both cameras, 0 `Starting worker`, sharp AF lock, clean
-   `coredumpctl` across app open/close/renegotiate.
-3. P1.7 permanent swap of `libcamera.so` and the module, final
-   verification (journal + `coredumpctl`).
+Nothing blocking; v1.0 is feature complete.
+
+Open investigation (optional, not a defect): why the VCM only uses DAC
+codes 0-79. Measured on settled frames, codes 0/80/160 and 10/90 and
+40/120 produce identical images while 0 and 40 differ, i.e. the driver's
+0..1023 range is a sawtooth. The tuning works around it
+(`maxCoarsePosition`); explaining it would need register-level work on
+`src/ad5823.c` (see `WIP.md` P1.10).
 
 ## Build, test and install workflow
 
