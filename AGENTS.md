@@ -8,11 +8,14 @@ before making changes.
 - Agent sessions run in **pi.dev**, the pi agent harness, from within this
   project's directory: `~/www/ipu3-windows-camera-compat-for-linux`
   (`~/www/ipu*`).
-- Related trees have also been moved into `~/www`:
-  - `~/www/libcamera` — the separate libcamera v0.7.2 source tree and its
-    meson `build/` directory.
-  - `~/www/af-awb-fix-v2` — AF/AWB working files, including the patcher,
-    README, and camera tuning YAML files.
+- The libcamera v0.7.2 source tree with its meson `build/` directory is a
+  **build dependency**, not part of this repository: `scripts/repatch-libcamera.sh`
+  expects it at `~/www/libcamera` (override with `LIBCAMERA_SRC`). If it is
+  missing the script prints the clone command; the already installed system
+  files keep working until the next libcamera update.
+- `~/www/af-awb-fix-v2` (old scratch directory with copies of the patcher,
+  tuning files and a README) is **superseded** — everything lives in this
+  repository. It is safe to delete.
 - Relative paths refer to the current repository. Use explicit paths for
   the libcamera source tree and AF/AWB working directory.
 
