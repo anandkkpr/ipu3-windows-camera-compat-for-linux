@@ -294,10 +294,15 @@ Implemented:
 Verified: sweep → lock at frame ~139–147 (≈4.8 s), final gradient
 7.5–8.0 versus 7.9–8.2 best seen in the same run.
 
-- [ ] P1.8 Port `maxCoarsePosition`, the scene-change detector, the
+- [x] P1.8 Port `maxCoarsePosition`, the scene-change detector, the
       adaptive trigger and the lock-survives-reconfigure logic into
       `libcamera/patch-ipu3-af-awb.py`, then re-verify byte-identical
       output from pristine v0.7.2.
+      → patcher rewritten (v7): ships the complete patched files and
+      verifies each input against the pristine v0.7.2 SHA-256. Tested on
+      a pristine copy: 5 `ok` lines, all five files byte-identical to the
+      validated tree; double-apply refused; `--restore` verified.
+      Committed and pushed as `c9aed23`.
 - [ ] P1.9 Test motion refocus in an app (pan the camera) and calibrate
       `sceneChangeThreshold` from the logged `scene diff` / `trigger`.
 - [ ] P1.10 Investigate the 80-code period at driver level (register
