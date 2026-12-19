@@ -218,7 +218,11 @@ quoted in fish syntax when handed to the owner).
      `isSignatureValid()` isolate it and the crash class returns.
   5. `sudo install -o root -g root -m 0644 -t /usr/share/libcamera/ipa/ipu3/`
      both tuning YAMLs (keep `<name>.yaml.orig` for the old one).
-  6. Leave test mode, restart wireplumber, verify: both cameras added,
+  6. Check `/usr/lib64/libcamera.so.0.7` points at `libcamera.so.0.7.2`
+     (a package update can leave it pointing at an `.orig`, which makes
+     libcamera load a stale library and report **no cameras**), and keep
+     `.orig` backups pristine — never overwrite them with our own build.
+  7. Leave test mode, restart wireplumber, verify: both cameras added,
      **0** `Starting worker`, correct `AF tuning:` line from
      `/usr/share/libcamera/ipa/ipu3/`, clean `coredumpctl`.
   The system proxy worker does NOT need replacing (in-process modules

@@ -120,21 +120,50 @@ fi
 say "Building"
 ninja -C "$BUILD" src/libcamera/libcamera.so.$VER src/ipa/ipu3/ipa_ipu3.so
 
+ipa_module_dir="$(strings -a "$BUILD/src/libcamera/libcamera.so.$VER" \
+	| grep -m1 -E '^/.*/libcamera/ipa$' || true)"
+if [ "$ipa_module_dir" != "$IPA_DIR" ]; then
+	die "the built library looks for IPA modules in '${ipa_module_dir:-<none>}',
+but they are installed in $IPA_DIR.
+Reconfigure with -Dprefix=/usr -Dlibdir=lib64 and rebuild:
+  meson configure $BUILD -Dprefix=/usr -Dlibdir=lib64 && ninja -C $BUILD"
+fi
+
 if [ "$BUILD_ONLY" -eq 1 ]; then
 	say "Built only (--build-only); nothing was installed"
 	exit 0
 fi
 
 say "Installing (sudo)"
-sudo cp -a "$LIB_SO" "$LIB_SO.orig" 2>/dev/null || true
+# Backups are only made once: an existing .orig is a pristine distribution
+# file, and overwriting it with our own build would destroy the rollback.
+if [ ! -e "$LIB_SO.orig" ]; then
+	sudo cp -a "$LIB_SO" "$LIB_SO.orig"
+else
+	printf 'kept existing backup %s\n' "$LIB_SO.orig"
+fi
 sudo install -o root -g root -m 0755 "$BUILD/src/libcamera/libcamera.so.$VER" "$LIB_SO"
 
-sudo cp -a "$IPA_SO" "$IPA_SO.orig" 2>/dev/null || true
+if [ ! -e "$IPA_SO.orig" ]; then
+	sudo cp -a "$IPA_SO" "$IPA_SO.orig"
+else
+	printf 'kept existing backup %s\n' "$IPA_SO.orig"
+fi
 sudo install -o root -g root -m 0755 "$BUILD/src/ipa/ipu3/ipa_ipu3.so" "$IPA_SO"
 
 # Our module is unsigned. A distribution signature file sitting next to it
 # makes libcamera isolate the module, which re-enables the isolated-IPA
 # renegotiation crash, so move it out of the way (kept for rollback).
+# Repair the soname symlink: after a package update it can end up pointing at
+# a stale file (e.g. our own .orig), which makes libcamera load the wrong
+# library and report no cameras at all.
+SONAME="libcamera.so.${VER%.*}"
+if [ ! -L "/usr/lib64/$SONAME" ] || \
+   [ "$(readlink -f "/usr/lib64/$SONAME")" != "$LIB_SO" ]; then
+	printf 'repairing symlink /usr/lib64/%s -> %s\n' "$SONAME" "$(basename "$LIB_SO")"
+	sudo ln -sfn "$(basename "$LIB_SO")" "/usr/lib64/$SONAME"
+fi
+
 if [ -e "$IPA_SO.sign" ]; then
 	printf 'moving the distribution signature aside: %s\n' "$IPA_SO.sign"
 	sudo mv "$IPA_SO.sign" "$IPA_SO.sign.dist-off"
@@ -148,6 +177,12 @@ for yaml in ov5693.yaml ov5670.yaml; do
 	fi
 	sudo install -o root -g root -m 0644 "$TUNING/$yaml" "$TUNING_DIR/$yaml"
 done
+
+if [ "$(stat -c %s "$LIB_SO.orig" 2>/dev/null || echo 0)" -gt 10000000 ]; then
+	printf 'WARNING: %s is not the original distribution library (it is a\n' "$LIB_SO.orig"
+	printf 'previous patched build). The package copy can be restored with\n'
+	printf '  sudo rpm -Uvh --replacepkgs libcamera-$(rpm -q --qf %%{VERSION}-%%{RELEASE} libcamera).rpm\n'
+fi
 
 say "Restarting WirePlumber"
 systemctl --user restart wireplumber || true
@@ -165,7 +200,14 @@ if [ "$cameras" = "2" ] && [ "$workers" = "0" ]; then
 	say "OK: both cameras are back, the IPA runs in-process"
 else
 	say "CHECK NEEDED"
-	printf 'If cameras are 0, confirm the installed library was built with\n'
+	printf 'loaded library : %s\n' "$(readlink -f "/usr/lib64/$SONAME" 2>/dev/null)"
+	printf 'IPA module     : %s%s\n' "$IPA_SO" \
+		"$([ -e "$IPA_SO" ] && echo '' || echo ' (MISSING)')"
+	printf 'IPA module dir : %s\n' "$ipa_module_dir"
+	printf '\nRecent libcamera log lines:\n'
+	journalctl --user -b --since '-1 min' --no-pager 2>/dev/null \
+		| grep -iE 'libcamera v|IPAManager|ipa_ipu3|Adding camera' | tail -8 || true
+	printf '\nIf cameras are 0, confirm the installed library was built with\n'
 	printf '-Dprefix=/usr -Dlibdir=lib64 and that %s exists.\n' "$IPA_SO"
 	printf 'Re-run with --build-only and inspect the build output.\n'
 	exit 1
