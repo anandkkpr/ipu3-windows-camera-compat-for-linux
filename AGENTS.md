@@ -13,9 +13,8 @@ before making changes.
   expects it at `~/www/libcamera` (override with `LIBCAMERA_SRC`). If it is
   missing the script prints the clone command; the already installed system
   files keep working until the next libcamera update.
-- `~/www/af-awb-fix-v2` (old scratch directory with copies of the patcher,
-  tuning files and a README) is **superseded** — everything lives in this
-  repository. It is safe to delete.
+- The old `~/www/af-awb-fix-v2` scratch directory was deleted at v1.4.0;
+  everything it held lives in this repository.
 - Relative paths refer to the current repository. Use explicit paths for
   the libcamera source tree and AF/AWB working directory.
 
